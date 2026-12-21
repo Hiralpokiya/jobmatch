@@ -1,0 +1,8 @@
+{"jobs": [
+  {"id": 101, "title": "Software Engineer, New Grad", "absolute_url": "https://boards.greenhouse.io/acme/jobs/101",
+   "location": {"name": "San Francisco, CA"}, "updated_at": "2026-12-15T10:00:00-05:00",
+   "content": "&lt;p&gt;Build APIs in &lt;b&gt;Python&lt;/b&gt;. 0-2 years of experience.&lt;/p&gt;"},
+  {"id": 102, "title": "Senior Backend Engineer", "absolute_url": "https://boards.greenhouse.io/acme/jobs/102",
+   "location": {"name": "Remote - US"}, "updated_at": "2026-12-14T10:00:00Z",
+   "content": "&lt;p&gt;6+ years of experience.&lt;/p&gt;"}
+]}
