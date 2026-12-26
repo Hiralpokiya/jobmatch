@@ -19,3 +19,18 @@ export interface MatchesResponse {
   scored: boolean;
   updatedAt: string;
 }
+
+// Result of POST /api/score for one pasted job.
+export interface ScoreResult {
+  eligible: boolean;
+  reasons: string[];
+  minYears: number | null;
+  score: number | null;
+}
+
+// GET /api/resume
+export interface ResumeStatus {
+  hasResume: boolean;
+  characters: number;
+  updatedAt: string | null;
+}

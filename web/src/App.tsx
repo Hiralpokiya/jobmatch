@@ -8,6 +8,7 @@ import { FunnelCards } from "./components/FunnelCards";
 import { Filters } from "./components/Filters";
 import { JobsTable } from "./components/JobsTable";
 import { JobDetail } from "./components/JobDetail";
+import { MatchTools } from "./components/MatchTools";
 
 export default function App() {
   const [data, setData] = useState<MatchesResponse | null>(null);
@@ -62,6 +63,7 @@ export default function App() {
           <>
             <FunnelCards funnel={data.funnel} companies={data.companies} />
             <Filters />
+           <MatchTools onResumeUploaded={() => load(true)} />
             <div className="content">
             
               <JobsTable matches={data.matches} selectedId={selectedId} onSelect={setSelectedId} />
