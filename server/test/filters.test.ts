@@ -3,9 +3,10 @@ import { describe, expect, it } from "vitest";
 import { evaluate, minYearsRequired } from "../src/filters.js";
 import type { Job } from "../src/models.js";
 
-const job = (title = "Software Engineer", description = "", remote = false): Job => ({
-  source: "greenhouse", externalId: "1", company: "Acme", title, location: "",
+const job = (title = "Software Engineer", description = "", remote = false, location = ""): Job => ({
+  source: "greenhouse", externalId: "1", company: "Acme", title, location,
   remote, url: "https://x", description, postedAt: null,
+  
 });
 
 describe("minYearsRequired", () => {
@@ -28,6 +29,12 @@ describe("evaluate: titles", () => {
     expect(evaluate(job(title)).eligible).toBe(false);
   });
 
+    it("rejects jobs outside the US", () => {
+    const r = evaluate(job("Software Engineer", "", false, "Prague"));
+    expect(r.eligible).toBe(false);
+    expect(r.reasons).toContain("outside the US");
+  });
+
   it.each([
     "Software Engineer, New Grad", "Associate Software Engineer",
     "Software Engineer I", "Junior Full Stack Developer",
@@ -47,6 +54,12 @@ describe("evaluate: titles", () => {
     expect(r.reasons).toContain("not a software/data role");
   });
 });          
+
+  it("rejects hardware roles", () => {
+    const r = evaluate(job("Firmware Engineer"));
+    expect(r.eligible).toBe(false);
+    expect(r.reasons).toContain("hardware/low-level role");
+  });
 
 describe("evaluate: description blockers", () => {
   it.each([
