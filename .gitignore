@@ -13,3 +13,4 @@ dist/
 server/resume.txt
 server/.cache/
 Claude outputs/
+server/resume.json

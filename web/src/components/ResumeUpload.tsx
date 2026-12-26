@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import { fetchResumeStatus, uploadResume } from "../api";
+import { deleteResume, fetchResumeStatus, uploadResume } from "../api";
 import type { ResumeStatus } from "../types";
 
 export function ResumeUpload({ onUploaded }: { onUploaded: () => void }) {
@@ -34,17 +34,42 @@ export function ResumeUpload({ onUploaded }: { onUploaded: () => void }) {
     }
   }
 
+  // Removes the saved resume (only when you click Remove).
+  async function handleRemove() {
+    setError(null);
+    setMessage(null);
+    try {
+      await deleteResume();
+      setStatus(await fetchResumeStatus());
+      setMessage("Resume removed. Upload one to see match scores again.");
+      onUploaded();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
   return (
     <section className="upload" aria-label="Your resume">
       <strong>Your resume</strong>
-      <span className="muted">
-        {status?.hasResume && status.updatedAt
-          ? `Matching against your resume, updated ${new Date(status.updatedAt).toLocaleDateString()}.`
-          : "Upload your resume to score jobs against it."}
-      </span>
-      <button type="button" className="btn btn-primary" onClick={() => fileInput.current?.click()} disabled={uploading}>
-        {uploading ? "Uploading…" : status?.hasResume ? "Choose a new resume (PDF or .txt)" : "Choose resume (PDF or .txt)"}
-      </button>
+      {status?.hasResume ? (
+        <span>
+          <b>{status.filename}</b>
+          {status.uploadedAt && ` · uploaded ${new Date(status.uploadedAt).toLocaleDateString()}`}
+          {` · ${status.characters} characters. Jobs are scored against this resume until you remove it.`}
+        </span>
+      ) : (
+        <span className="muted">No resume yet. Upload one to score jobs against it.</span>
+      )}
+      <div className="upload-actions">
+        <button type="button" className="btn btn-primary" onClick={() => fileInput.current?.click()} disabled={uploading}>
+          {uploading ? "Uploading…" : status?.hasResume ? "Replace resume" : "Upload resume (PDF or .txt)"}
+        </button>
+        {status?.hasResume && (
+          <button type="button" className="btn" onClick={handleRemove} disabled={uploading}>
+            Remove
+          </button>
+        )}
+      </div>
       <input ref={fileInput} type="file" accept=".pdf,.txt" onChange={handleFile} hidden />
       {message && <span>{message}</span>}
       {error && <span className="error">{error}</span>}

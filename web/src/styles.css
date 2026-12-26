@@ -112,3 +112,4 @@ button { font: inherit; cursor: pointer; }
 .tabs { display: flex; gap: 6px; }
 .tabs button { min-height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid #d6d6d0; background: var(--surface); color: var(--ink); font-size: 14px; }
 .tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.upload-actions { display: flex; flex-wrap: wrap; gap: 10px; }

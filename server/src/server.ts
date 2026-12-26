@@ -3,8 +3,9 @@
 //   GET /api/matches   -> funnel counts + eligible jobs (cached for 10 minutes)
 //   POST /api/score    -> filters + match score for one pasted job
 //   GET  /api/resume   -> is a resume uploaded, and how long is it
-//   POST /api/resume   -> upload a resume (PDF or .txt); matches re-rank against it
-import { readFile, stat, writeFile } from "node:fs/promises";
+//   POST /api/resume   -> upload a resume (PDF or .txt); it stays until removed
+//   DELETE /api/resume -> remove the saved resume
+import { readFile, rm, writeFile } from "node:fs/promises";
 import express from "express";
 import { collect, type Company } from "./collect.js";
 import { buildMatches, type MatchesResponse } from "./matches.js";
@@ -35,7 +36,11 @@ export const liveLoader: Loader = async () => {
   if (!apiKey) return result;
 
   // Week 2: score each eligible job against the resume and sort best-first.
-  const resume = await readFile(RESUME_FILE, "utf8");
+  const resume = await readFile(RESUME_FILE, "utf8").catch(() => null);
+  if (!resume) {
+    result.errors.push("Upload a resume to see match scores");
+    return result;
+  }
   const jobTexts = new Map(jobs.map((j) => [`${j.source}:${j.externalId}`, `${j.title}\n${j.description}`]));
   try {
     result.matches = await rankMatches(result.matches, jobTexts, resume, openAIEmbed(apiKey));
@@ -50,12 +55,20 @@ export const liveLoader: Loader = async () => {
 export type Scorer = (job: PastedJob) => Promise<ScoreResult>;
 
 export const liveScorer: Scorer = async (job) => {
-  const resume = await readFile(RESUME_FILE, "utf8");
+  const resume = await readFile(RESUME_FILE, "utf8").catch(() => "");
   const apiKey = process.env.OPENAI_API_KEY;
-  return scorePastedJob(job, resume, apiKey ? openAIEmbed(apiKey) : null);
+  return scorePastedJob(job, resume, apiKey && resume ? openAIEmbed(apiKey) : null);
 };
 
+// Details about the uploaded resume (file name, when), saved next to resume.txt.
+interface ResumeInfo {
+  filename: string;
+  characters: number;
+  uploadedAt: string;
+}
+
 export function createApp(load: Loader = liveLoader, score: Scorer = liveScorer, resumeFile: URL = RESUME_FILE) {
+  const infoFile = new URL(resumeFile.href.replace(/\.txt$/, ".json"));
   const app = express();
   app.use(express.json());
 
@@ -80,14 +93,26 @@ export function createApp(load: Loader = liveLoader, score: Scorer = liveScorer,
 
   app.get("/api/resume", async (_req, res) => {
     try {
-      const [text, info] = await Promise.all([readFile(resumeFile, "utf8"), stat(resumeFile)]);
-      res.json({ hasResume: true, characters: text.length, updatedAt: info.mtime.toISOString() });
+      const text = await readFile(resumeFile, "utf8");
+      const info: Partial<ResumeInfo> = JSON.parse(await readFile(infoFile, "utf8").catch(() => "{}"));
+      res.json({
+        hasResume: true,
+        filename: info.filename ?? "resume.txt",
+        characters: text.length,
+        uploadedAt: info.uploadedAt ?? null,
+      });
     } catch {
-      res.json({ hasResume: false, characters: 0, updatedAt: null });
+      res.json({ hasResume: false, filename: null, characters: 0, uploadedAt: null });
     }
   });
 
-  // The browser sends the file's raw bytes as the body, and its name in the X-Filename header.
+  app.delete("/api/resume", async (_req, res) => {
+    await rm(resumeFile, { force: true });
+    await rm(infoFile, { force: true });
+    cache = null; // matches go back to unscored
+    res.json({ hasResume: false });
+  });
+
   app.post("/api/resume", express.raw({ type: () => true, limit: "5mb" }), async (req, res) => {
     const filename = String(req.header("x-filename") ?? "");
     if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
@@ -101,6 +126,8 @@ export function createApp(load: Loader = liveLoader, score: Scorer = liveScorer,
         return;
       }
       await writeFile(resumeFile, text);
+      const info: ResumeInfo = { filename: filename || "resume", characters: text.length, uploadedAt: new Date().toISOString() };
+      await writeFile(infoFile, JSON.stringify(info));
       cache = null; // next /api/matches re-ranks against the new resume
       res.json({ characters: text.length, preview: text.slice(0, 200) });
     } catch (err) {

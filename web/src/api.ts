@@ -39,3 +39,9 @@ export async function uploadResume(file: File): Promise<{ characters: number; pr
   if (!res.ok) throw new Error(body.error ?? `Server returned ${res.status}`);
   return body;
 }
+
+// Removes the saved resume. Matches go back to unscored until a new one is uploaded.
+export async function deleteResume(): Promise<void> {
+  const res = await fetch("/api/resume", { method: "DELETE" });
+  if (!res.ok) throw new Error(`Server returned ${res.status}`);
+}

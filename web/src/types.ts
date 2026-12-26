@@ -31,6 +31,7 @@ export interface ScoreResult {
 // GET /api/resume
 export interface ResumeStatus {
   hasResume: boolean;
+  filename: string | null;
   characters: number;
-  updatedAt: string | null;
+  uploadedAt: string | null;
 }

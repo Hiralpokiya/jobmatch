@@ -39,7 +39,19 @@ describe("resume upload", () => {
     expect(up.body.characters).toBe(LONG_TEXT.trim().length);
     expect(readFileSync(file, "utf8")).toBe(LONG_TEXT.trim());
 
-    expect((await call(app, "GET", "/api/resume")).body.hasResume).toBe(true);
+    const status = (await call(app, "GET", "/api/resume")).body;
+    expect(status).toMatchObject({ hasResume: true, filename: "resume.txt" });
+    expect(status.uploadedAt).toBeTruthy();
+  });
+
+  it("keeps the resume until it is removed", async () => {
+    const { app } = setup();
+    await call(app, "POST", "/api/resume", LONG_TEXT, "my_resume.txt");
+    expect((await call(app, "GET", "/api/resume")).body.filename).toBe("my_resume.txt");
+    expect((await call(app, "GET", "/api/resume")).body.hasResume).toBe(true); // still there on the next visit
+
+    await call(app, "DELETE", "/api/resume");
+    expect((await call(app, "GET", "/api/resume")).body.hasResume).toBe(false);
   });
 
   it("rejects files that are too short to be a resume", async () => {
