@@ -19,16 +19,17 @@ Greenhouse / Lever / Ashby public APIs
                                            honest resume tailoring + validator (Week 3)
                                                            │
                                                            ▼
-                                                  Next.js dashboard (Week 4)
+                                                  React dashboard          
 ```
 
 ## Status
 
 - [x] Week 1: Node + Express + TypeScript server, Greenhouse adapter, mocked-fetch tests with Vitest, Postgres schema, CI
-- [ ] Week 1 (in progress): Lever and Ashby adapters, explainable eligibility filters (port from `reference/python-prototype`)
+- [x] Lever and Ashby adapters; explainable eligibility filters (seniority, years, clearance, citizenship, sponsorship, US, role) with tests
 - [ ] Week 2: embeddings with pgvector, match ranking, API
 - [ ] Week 3: LLM resume tailoring with a validator that rejects skills or numbers not in the source resume, plus an evaluation set
-- [ ] Week 4: Next.js dashboard, deploy
+- [x] Dashboard v1: React + Vite, live data from `GET /api/matches` (funnel, eligible jobs, reasons)
+- [ ] Week 4: deploy
 
 ## Stack
 
@@ -36,15 +37,22 @@ React + Vite + TypeScript (web) · Node.js + Express + TypeScript (API) · Postg
 
 ## Run it
 
+Two terminals:
+
 ```bash
+# Terminal 1: the API
 cd server
 npm install
 npm test               # Vitest, saved API responses, no network
-npm run collect        # live run against companies.json
-npm run dev            # API on http://localhost:4000/health
+npm run dev            # http://localhost:4000/api/matches
 
-docker compose up -d   # from the repo root: Postgres 16 + pgvector
+# Terminal 2: the dashboard
+cd web
+npm install
+npm run dev            # open http://localhost:5173
 ```
+
+`npm run collect` (in `server/`) prints today's eligible jobs in the terminal. `docker compose up -d` starts Postgres + pgvector for week 2.
 
 Add companies in `server/companies.json` (`ats` is `greenhouse`, `lever` or `ashby`; `board` is the company's board name in its careers URL).
 

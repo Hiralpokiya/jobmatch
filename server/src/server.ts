@@ -1,12 +1,49 @@
-// Express API. Week 2 adds /api/jobs backed by Postgres + pgvector.
+// Express API for the dashboard.
+//   GET /health        -> { ok: true }
+//   GET /api/matches   -> funnel counts + eligible jobs (cached for 10 minutes)
+import { readFile } from "node:fs/promises";
 import express from "express";
+import { collect, type Company } from "./collect.js";
+import { buildMatches, type MatchesResponse } from "./matches.js";
 
-export const app = express();
-app.use(express.json());
+const TEN_MINUTES = 10 * 60 * 1000;
 
-app.get("/health", (_req, res) => {
-  res.json({ ok: true });
-});
+// Loads fresh data. Tests pass a fake loader so they never touch the internet.
+export type Loader = () => Promise<MatchesResponse>;
+
+export const liveLoader: Loader = async () => {
+  const companies: Company[] = JSON.parse(await readFile(new URL("../companies.json", import.meta.url), "utf8"));
+  const { jobs, errors } = await collect(companies);
+  return buildMatches(jobs, companies.length, errors);
+};
+
+export function createApp(load: Loader = liveLoader) {
+  const app = express();
+  app.use(express.json());
+
+  // Simple in-memory cache: fetching 700+ jobs takes a few seconds.
+  let cache: { data: MatchesResponse; at: number } | null = null;
+
+  app.get("/health", (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  app.get("/api/matches", async (req, res) => {
+    try {
+      const fresh = req.query.refresh === "1";
+      if (!cache || fresh || Date.now() - cache.at > TEN_MINUTES) {
+        cache = { data: await load(), at: Date.now() };
+      }
+      res.json(cache.data);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  return app;
+}
+
+export const app = createApp();
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const port = Number(process.env.PORT ?? 4000);
