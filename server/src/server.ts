@@ -3,6 +3,7 @@
 //   GET /api/matches   -> funnel counts + eligible jobs (cached for 10 minutes)
 //   GET /api/jobs      -> every collected job with its funnel stage (?stage=all|passed&q=&page=)
 //   POST /api/score    -> filters + match score for one pasted job
+//   /api/jobs/:id/keywords, /api/jobs/:id/tailor, /api/connections, /api/referrals -> see assistRoutes.ts
 //   GET  /api/resume   -> is a resume uploaded, and how long is it
 //   POST /api/resume   -> upload a resume (PDF or .txt); it stays until removed
 //   DELETE /api/resume -> remove the saved resume
@@ -23,6 +24,9 @@ import { applicationsRouter } from "./applicationsRoutes.js";
 import { createPool } from "./db.js";
 import { pgResumeStore, type Resume, type ResumeStore } from "./resumes.js";
 import { resumesRouter } from "./resumesRoutes.js";
+import { assistRouter, type JobLookup } from "./assistRoutes.js";
+import { openAIChat, type ChatFn } from "./tailor.js";
+import { pgConnectionStore, type ConnectionStore } from "./connections.js";
 
 // Load secrets from jobmatch/.env (OPENAI_API_KEY) if the file exists.
 try {
@@ -76,6 +80,18 @@ export const liveLoader: Loader = async (options, fresh) => {
   return result;
 };
 
+// Finds a collected job by id (for tailoring). Tests pass their own.
+export const liveLookup: JobLookup = async (id) => collected?.jobs.find((j) => `${j.source}:${j.externalId}` === id) ?? null;
+
+const liveChat = (): ChatFn | null => (process.env.OPENAI_API_KEY ? openAIChat(process.env.OPENAI_API_KEY) : null);
+
+// Optional pieces tests can replace.
+export interface Extras {
+  lookupJob?: JobLookup;
+  chat?: () => ChatFn | null;
+  connections?: ConnectionStore;
+}
+
 // Scores one pasted job. Tests pass a fake scorer so they never call OpenAI.
 export type Scorer = (job: PastedJob) => Promise<ScoreResult>;
 
@@ -98,11 +114,13 @@ export function createApp(
   resumeFile: URL = RESUME_FILE,
   applications?: ApplicationsStore,
   resumes?: ResumeStore,
+  extras: Extras = {},
 ) {
-  // One shared pool for both stores (only created when a real store is needed).
-  const pool = !applications || !resumes ? createPool() : null;
+  // One shared pool for all stores (only created when a real store is needed).
+  const pool = !applications || !resumes || !extras.connections ? createPool() : null;
   applications ??= pgStore(pool!);
   resumes ??= pgResumeStore(pool!);
+  const connections = extras.connections ?? pgConnectionStore(pool!);
 
   const infoFile = new URL(resumeFile.href.replace(/\.txt$/, ".json"));
   const app = express();
@@ -130,6 +148,12 @@ export function createApp(
     cache = null; // next /api/matches re-scores against the new resume
   }
   app.use("/api/resumes", resumesRouter(resumes, onActiveResumeChange));
+  app.use("/api", assistRouter({
+    lookupJob: extras.lookupJob ?? liveLookup,
+    chat: extras.chat ?? liveChat,
+    connections,
+    resumeFile,
+  }));
 
   // Results for the filter pills you have on right now. Changing a pill = new key = rebuild.
   async function getData(options: FilterOptions = DEFAULT_OPTIONS, fresh = false): Promise<MatchesResponse> {

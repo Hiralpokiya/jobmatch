@@ -2,6 +2,7 @@
 //   GET    /api/resumes               -> list (name, filename, size, active)
 //   GET    /api/resumes/:id           -> one resume with its full text
 //   POST   /api/resumes               -> upload a PDF/.txt (raw body, headers X-Filename + X-Resume-Name)
+//   POST   /api/resumes/text          -> save text as a new resume { name, content } (e.g. a tailored version)
 //   PUT    /api/resumes/:id           -> save edits { name, content }
 //   POST   /api/resumes/:id/activate  -> score jobs against this resume
 //   DELETE /api/resumes/:id
@@ -79,6 +80,25 @@ export function resumesRouter(store: ResumeStore, onActiveChange: OnActiveChange
     }
     try {
       const created = await store.create(name.slice(0, 80), filename || null, text);
+      if (created.isActive) await onActiveChange(created);
+      res.status(201).json(created);
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  router.post("/text", async (req, res) => {
+    const { name, content } = req.body ?? {};
+    if (typeof name !== "string" || !name.trim() || typeof content !== "string") {
+      res.status(400).json({ error: "name and content are required" });
+      return;
+    }
+    if (content.trim().length < MIN_RESUME_CHARS || content.length > MAX_CHARS) {
+      res.status(400).json({ error: `Resume text must be ${MIN_RESUME_CHARS}-${MAX_CHARS.toLocaleString()} characters` });
+      return;
+    }
+    try {
+      const created = await store.create(name.trim().slice(0, 80), null, content.trim());
       if (created.isActive) await onActiveChange(created);
       res.status(201).json(created);
     } catch (err) {

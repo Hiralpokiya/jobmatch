@@ -1,4 +1,4 @@
-import type { Application, FilterOptions, JobsPage, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status } from "./types";
+import type { Application, Connection, FilterOptions, JobsPage, KeywordReport, TailorResult, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status } from "./types";
 
 // Calls our Express API. "/api/..." is forwarded to port 4000 by Vite (see vite.config.ts).
 // Your filter choices as URL params: ?levels=entry,mid&countries=United States&posted=168 ...
@@ -75,12 +75,12 @@ export async function fetchApplications(): Promise<Application[]> {
 }
 
 // Saves a job from the matches list. Match ids look like "greenhouse:12345".
-export async function saveApplication(match: Match, status: Status = "saved"): Promise<Application> {
+export async function saveApplication(match: Match, status: Status = "saved", referralContact?: string): Promise<Application> {
   const [source, externalId] = match.id.split(":");
   const res = await fetch("/api/applications", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ company: match.company, title: match.title, url: match.url, source, externalId, status }),
+    body: JSON.stringify({ company: match.company, title: match.title, url: match.url, source, externalId, status, referralContact }),
   });
   return json(res);
 }
@@ -139,4 +139,36 @@ export async function removeResume(id: number): Promise<void> {
 export async function fetchJobs(stage: "all" | "passed", q: string, page: number, filters: FilterOptions): Promise<JobsPage> {
   const params = new URLSearchParams({ stage, q, page: String(page), ...filterParams(filters) }); // encodes spaces etc. safely
   return json(await fetch(`/api/jobs?${params}`));
+}
+
+// ---- Resume match, tailoring, referrals ----
+const jobPath = (id: string) => `/api/jobs/${encodeURIComponent(id)}`; // ids look like "greenhouse:123"
+
+export async function fetchKeywords(jobId: string): Promise<KeywordReport> {
+  return json(await fetch(`${jobPath(jobId)}/keywords`));
+}
+
+export async function tailorJob(jobId: string): Promise<TailorResult> {
+  return json(await fetch(`${jobPath(jobId)}/tailor`, { method: "POST" }));
+}
+
+export async function saveResumeText(name: string, content: string): Promise<Resume> {
+  const res = await fetch("/api/resumes/text", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, content }),
+  });
+  return json(res);
+}
+
+export async function fetchConnectionsSummary(): Promise<{ count: number; importedAt: string | null }> {
+  return json(await fetch("/api/connections"));
+}
+
+export async function importConnections(file: File): Promise<{ imported: number }> {
+  return json(await fetch("/api/connections", { method: "POST", headers: { "Content-Type": "text/csv" }, body: file }));
+}
+
+export async function fetchReferrals(company: string): Promise<{ company: string; connections: Connection[] }> {
+  return json(await fetch(`/api/referrals?${new URLSearchParams({ company })}`));
 }

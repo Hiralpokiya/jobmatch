@@ -12,5 +12,6 @@ services:
       - ./db/schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
       - ./db/002_applications.sql:/docker-entrypoint-initdb.d/002_applications.sql:ro
       - ./db/003_resumes.sql:/docker-entrypoint-initdb.d/003_resumes.sql:ro
+      - ./db/004_connections.sql:/docker-entrypoint-initdb.d/004_connections.sql:ro
 volumes:
   pgdata:

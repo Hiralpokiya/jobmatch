@@ -1,6 +1,8 @@
 // Right-hand panel for the selected job.
 import { useEffect, useState } from "react";
-import type { Match } from "../types";
+import type { KeywordReport, Match } from "../types";
+import { ResumeMatch } from "./ResumeMatch";
+import { ReferralBox } from "./ReferralBox";
 import { placeLabel } from "../places";
 import { FitBadge } from "./FitBadge";
 
@@ -21,6 +23,7 @@ interface Props {
 export function JobDetail({ match, onApply, message }: Props) {
   // Which city's posting to apply to (only matters when the job is in several cities).
   const [postingIndex, setPostingIndex] = useState(0);
+  const [report, setReport] = useState<KeywordReport | null>(null); // shared by Resume match and Referral
   useEffect(() => setPostingIndex(0), [match?.id]);
   if (!match) {
     return <aside className="detail"><p className="muted">Select a job to see why it made the list.</p></aside>;
@@ -35,11 +38,6 @@ export function JobDetail({ match, onApply, message }: Props) {
         {match.fit && <div style={{ marginTop: 8 }}><FitBadge fit={match.fit} /></div>}
       </div>
 
-      <div className="notice">
-        <strong>Referral first</strong>
-        Many hiring systems can't record a referral after you apply. Message your contact first, then apply after
-        they reply or after 4 days.
-      </div>
 
       <div>
         <h3>Why it's here</h3>
@@ -56,10 +54,8 @@ export function JobDetail({ match, onApply, message }: Props) {
         ))}
       </div>
 
-      <div>
-        <h3>Honest tailoring</h3>
-        <div className="placeholder">Coming in week 3: a tailored resume for this job, with every claim checked against your real resume.</div>
-      </div>
+      <ResumeMatch match={match} onReport={setReport} />
+      <ReferralBox match={match} report={report} />
 
       <div className="actions">
         {match.postings.length > 1 && (

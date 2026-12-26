@@ -132,3 +132,27 @@ export const DEFAULT_FILTERS: FilterOptions = {
   roleMode: "show",
   off: [],
 };
+
+// Resume match + tailoring
+export interface KeywordReport {
+  matched: string[];
+  missing: string[];
+  coverage: number; // 0..1
+}
+export interface TailorResult {
+  text: string;
+  flags: string[];
+  report: KeywordReport;
+  reportAfter: KeywordReport;
+}
+
+// LinkedIn connections
+export interface Connection {
+  firstName: string;
+  lastName: string;
+  url: string | null;
+  email: string | null;
+  company: string;
+  position: string;
+  connectedOn: string | null;
+}
