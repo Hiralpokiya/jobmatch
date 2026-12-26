@@ -1,0 +1,10 @@
+{
+  "id": "744000001",
+  "name": "Software Engineer, New Grad",
+  "postingUrl": "https://jobs.smartrecruiters.com/Acme/744000001-software-engineer-new-grad",
+  "jobAd": { "sections": {
+    "companyDescription": { "title": "Company Description", "text": "&lt;p&gt;We build payments.&lt;/p&gt;" },
+    "jobDescription": { "title": "Job Description", "text": "&lt;ul&gt;&lt;li&gt;Build APIs in TypeScript&lt;/li&gt;&lt;/ul&gt;" },
+    "qualifications": { "title": "Qualifications", "text": "&lt;p&gt;0-2 years of experience.&lt;/p&gt;" }
+  } }
+}

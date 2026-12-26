@@ -4,14 +4,22 @@ import { useEffect, useRef, useState } from "react";
 import { saveResumeText, tailorJob } from "../api";
 import { printResume } from "../resumeFormat";
 import type { Match, TailorResult } from "../types";
+import { ResumePreview } from "./ResumePreview";
 
-export function TailorDialog({ match, onClose }: { match: Match; onClose: () => void }) {
+interface Props {
+  match: Match;
+  onClose: () => void;
+  onContinue?: () => void; // when opened from Apply: "Continue to apply"
+}
+
+export function TailorDialog({ match, onClose, onContinue }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [result, setResult] = useState<TailorResult | null>(null);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [view, setView] = useState<"preview" | "edit">("preview");
 
   useEffect(() => {
     ref.current?.showModal();
@@ -80,20 +88,33 @@ export function TailorDialog({ match, onClose }: { match: Match; onClose: () => 
             {result.report.missing.length > 0 && <> Still missing (not added): {result.report.missing.join(", ")}.</>}
           </p>
 
-          <label className="field">
-            <span>Review and edit</span>
-            <textarea className="resume-text" value={text} onChange={(e) => setText(e.target.value)} spellCheck />
-          </label>
+          <div className="tabs" role="tablist" aria-label="View">
+            <button type="button" role="tab" aria-selected={view === "preview"} onClick={() => setView("preview")}>Preview</button>
+            <button type="button" role="tab" aria-selected={view === "edit"} onClick={() => setView("edit")}>Edit text</button>
+          </div>
+          {view === "preview" ? (
+            <div className="tailor-preview"><ResumePreview text={text} /></div>
+          ) : (
+            <label className="field">
+              <span className="sr-only">Resume text</span>
+              <textarea className="resume-text" value={text} onChange={(e) => setText(e.target.value)} spellCheck />
+            </label>
+          )}
 
           <div className="editor-actions">
-            <button type="button" className="btn btn-primary" onClick={save} disabled={saving}>
+            {onContinue && (
+              <button type="button" className="btn btn-primary" onClick={onContinue}>Continue to apply →</button>
+            )}
+            <button type="button" className={onContinue ? "btn" : "btn btn-primary"} onClick={save} disabled={saving}>
               {saving ? "Saving…" : "Save as resume version"}
             </button>
             <button type="button" className="btn" onClick={pdf}>Download PDF</button>
             <button type="button" className="btn" onClick={copy}>Copy text</button>
           </div>
           {message && <p className="muted assist-note" role="status">{message}</p>}
-          <p className="muted assist-note">PDF opens your print dialog: choose "Save as PDF". Saving doesn't change which resume is used for matching.</p>
+          <p className="muted assist-note">
+            PDF opens your print dialog: choose "Save as PDF".{onContinue && " Download it first, then upload it on the application."} Saving doesn't change which resume is used for matching.
+          </p>
         </>
       )}
     </dialog>

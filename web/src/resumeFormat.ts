@@ -5,9 +5,15 @@ export type Block =
   | { kind: "contact"; text: string }
   | { kind: "heading"; text: string }
   | { kind: "para"; text: string }
+  | { kind: "entry"; left: string; right: string } // "Acme Inc        Jan 2024 – Present"
   | { kind: "bullets"; items: string[] };
 
 const BULLET = /^[•●▪◦\-*–]\s*/;
+// A line that ends with a date or date range: company/school on the left, dates on the right.
+const MONTH = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?";
+const DATE = `(?:${MONTH}\\s+\\d{4}|\\d{4})`;
+const DATED = new RegExp(`^(.+?)\\s+(${DATE}(?:\\s*[–—-]\\s*(?:${DATE}|present|current|now))?)$`, "i");
+
 const isHeading = (line: string) => line.length <= 40 && /[A-Z]/.test(line) && line === line.toUpperCase();
 
 export function resumeBlocks(text: string): Block[] {
@@ -27,7 +33,12 @@ export function resumeBlocks(text: string): Block[] {
     if (i === 0) blocks.push({ kind: "name", text: line });
     else if (i <= 2 && blocks.length <= 2 && !isHeading(line)) blocks.push({ kind: "contact", text: line });
     else if (isHeading(line)) blocks.push({ kind: "heading", text: line });
-    else blocks.push({ kind: "para", text: line });
+    else {
+      const dated = line.length < 120 && !/[.!?]$/.test(line) ? line.match(DATED) : null;
+      // a lone year ("... in 2024") is too likely to be part of a sentence
+      if (dated && !/^\d{4}$/.test(dated[2])) blocks.push({ kind: "entry", left: dated[1].replace(/[,|·–-]\s*$/, "").trim(), right: dated[2] });
+      else blocks.push({ kind: "para", text: line });
+    }
   });
   flush();
   return blocks;
@@ -44,6 +55,7 @@ export function printResume(text: string, title: string): boolean {
         case "contact": return `<p class="contact">${escapeHtml(b.text)}</p>`;
         case "heading": return `<h2>${escapeHtml(b.text)}</h2>`;
         case "para": return `<p>${escapeHtml(b.text)}</p>`;
+        case "entry": return `<div class="entry"><b>${escapeHtml(b.left)}</b><span>${escapeHtml(b.right)}</span></div>`;
         case "bullets": return `<ul>${b.items.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul>`;
       }
     })
@@ -58,6 +70,8 @@ export function printResume(text: string, title: string): boolean {
   .contact { margin: 0; color: #333; font-size: 9.5pt; }
   h2 { font-size: 10pt; letter-spacing: .08em; margin: 12px 0 4px; padding-bottom: 2px; border-bottom: 1px solid #999; }
   p { margin: 2px 0; }
+  .entry { display: flex; justify-content: space-between; gap: 12px; margin: 8px 0 1px; }
+  .entry span { white-space: nowrap; color: #333; }
   ul { margin: 2px 0 6px; padding-left: 16px; }
   li { margin: 1px 0; }
 </style></head><body>${body}</body></html>`);

@@ -1,5 +1,5 @@
-// The page. Loads matches from the API once, keeps track of the selected job,
-// and passes data down to the components.
+// The page. Loads matches from the API, shows them as cards, and opens a full page per job.
+// The open job lives in the URL (/jobs/<id>), so the browser's Back button works.
 import { useEffect, useState } from "react";
 import { fetchMatches, saveApplication } from "./api";
 import { DEFAULT_FILTERS, type FilterOptions, type FunnelView, type Match, type MatchesResponse } from "./types";
@@ -10,16 +10,26 @@ import { ResumesPage } from "./components/ResumesPage";
 import { AllJobs } from "./components/AllJobs";
 import { FunnelCards } from "./components/FunnelCards";
 import { Filters } from "./components/Filters";
-import { JobsTable } from "./components/JobsTable";
-import { JobDetail } from "./components/JobDetail";
 import { MatchTools } from "./components/MatchTools";
+import { JobCard } from "./components/JobCard";
+import { JobPage } from "./components/JobPage";
+import { ApplyDialog } from "./components/ApplyDialog";
+import { ProfilePage } from "./components/ProfilePage";
+
+// "/jobs/greenhouse%3A123" -> "greenhouse:123"
+const jobIdFromUrl = () => {
+  const m = window.location.pathname.match(/^\/jobs\/(.+)$/);
+  return m ? decodeURIComponent(m[1]) : null;
+};
 
 export default function App() {
   const [data, setData] = useState<MatchesResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [page, setPage] = useState<Page>("matches");
+  const [openJobId, setOpenJobId] = useState<string | null>(jobIdFromUrl);
+  const [applyFor, setApplyFor] = useState<Match | null>(null); // the "Tailor first?" pop-up
+  // The extension's "Edit profile" link opens /profile directly.
+  const [page, setPage] = useState<Page>(() => (window.location.pathname === "/profile" ? "profile" : "matches"));
   const [view, setView] = useState<FunnelView>("shortlist"); // which funnel card's jobs to show
   const [filters, setFilters] = useState<FilterOptions>(DEFAULT_FILTERS); // level dropdown + pills
 
@@ -28,9 +38,30 @@ export default function App() {
   const [applyMsg, setApplyMsg] = useState<string | null>(null);
 
   function startApply(match: Match) {
+    setApplyFor(null);
     window.open(match.url, "_blank", "noreferrer");
     setApplyMsg(null);
     setApplyJob({ match, step: "opened" });
+  }
+
+  // Open / close the job page, and keep the URL in step so Back and Forward work.
+  function openJob(id: string | null) {
+    setOpenJobId(id);
+    window.history.pushState(null, "", id ? `/jobs/${encodeURIComponent(id)}` : "/");
+  }
+  useEffect(() => {
+    const onPop = () => setOpenJobId(jobIdFromUrl());
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  async function saveJob(match: Match) {
+    try {
+      await saveApplication(match, "saved");
+      setApplyMsg(`Saved "${match.title}" to Applications.`);
+    } catch (err) {
+      setApplyMsg((err as Error).message);
+    }
   }
 
   // When you switch back to this tab, ask whether you applied.
@@ -70,8 +101,6 @@ export default function App() {
     try {
       const result = await fetchMatches(refresh, f);
       setData(result);
-      // keep the selected job if it's still in the list, otherwise pick the first
-      setSelectedId((current) => (result.matches.some((m) => m.id === current) ? current : result.matches[0]?.id ?? null));
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -85,13 +114,23 @@ export default function App() {
     if (page === "matches" && data === null) load();
   }, [page, data]);
 
-  const selected = data?.matches.find((m) => m.id === selectedId) ?? null;
+  const openMatch = data?.matches.find((m) => m.id === openJobId) ?? null;
 
   return (
     <div className="layout">
-      <Sidebar matchCount={data?.funnel.eligible ?? 0} companies={data?.companies ?? 0} page={page} onNavigate={setPage} />
+      <Sidebar matchCount={data?.funnel.eligible ?? 0} companies={data?.companies ?? 0} page={page} onNavigate={(p) => { setPage(p); setOpenJobId(null); window.history.pushState(null, "", p === "profile" ? "/profile" : "/"); }} />
       <main className="main">
-        {page === "resumes" ? (
+        {page === "profile" ? (
+          <>
+            <header className="header">
+              <div>
+                <h1>Profile &amp; autofill</h1>
+                <p>Your answers for job application forms. The JobMatch Autofill extension types them in; you review and submit.</p>
+              </div>
+            </header>
+            <ProfilePage />
+          </>
+        ) : page === "resumes" ? (
           <>
             <header className="header">
               <div>
@@ -112,6 +151,12 @@ export default function App() {
             </header>
             <ApplicationsBoard />
           </>
+        ) : openJobId && openMatch ? (
+          <JobPage match={openMatch} onBack={() => openJob(null)} onApply={setApplyFor} />
+        ) : openJobId && data ? (
+          <div className="state">
+            This job isn't in today's list with your current filters. <button type="button" className="chip-reset" onClick={() => openJob(null)}>Back to matches</button>
+          </div>
         ) : (
         <>
         <header className="header">
@@ -133,12 +178,15 @@ export default function App() {
             <Filters filters={filters} countryCounts={data.countryCounts ?? []} roleCounts={data.roleCounts ?? []} onChange={changeFilters} disabled={loading} />
             {view === "shortlist" ? (
               <>
-           <MatchTools onManageResumes={() => setPage("resumes")} />
-            <div className="content">
-            
-              <JobsTable matches={data.matches} selectedId={selectedId} onSelect={(id) => { setSelectedId(id); setApplyMsg(null); }} />
-              <JobDetail match={selected} onApply={startApply} message={applyMsg} />
-            </div>
+                <MatchTools onManageResumes={() => setPage("resumes")} />
+                {applyMsg && <div className="result ok" role="status">{applyMsg}</div>}
+                <p className="muted list-count">{data.matches.length.toLocaleString()} jobs · best fit first</p>
+                <div className="job-list">
+                  {data.matches.map((m) => (
+                    <JobCard key={m.id} match={m} onOpen={openJob} onApply={setApplyFor} onSave={saveJob} />
+                  ))}
+                  {data.matches.length === 0 && <div className="state">No jobs match these filters. Try another level or country.</div>}
+                </div>
               </>
             ) : (
               <AllJobs stage={view} filters={filters} />
@@ -151,6 +199,7 @@ export default function App() {
         </>
         )}
       </main>
+      {applyFor && <ApplyDialog match={applyFor} onClose={() => setApplyFor(null)} onGo={startApply} />}
       {applyJob?.step === "asking" && (
         <ApplyCheck match={applyJob.match} onYes={() => answerApplied(true)} onNo={() => answerApplied(false)} />
       )}

@@ -6,7 +6,7 @@ describe("greenhouse adapter", () => {
   it("normalizes jobs and strips HTML", () => {
     const jobs = normalize("Acme", fixture("greenhouse.json"));
     expect(jobs.map((j) => j.externalId)).toEqual(["101", "102"]);
-    expect(jobs[0].description).toBe("Build APIs in Python . 0-2 years of experience.");
+    expect(jobs[0].description).toBe("Build APIs in Python. 0-2 years of experience.");
     expect(jobs[0].remote).toBe(false);
     expect(jobs[1].remote).toBe(true);
     expect(jobs[1].postedAt).toBeInstanceOf(Date);

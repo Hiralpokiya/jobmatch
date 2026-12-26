@@ -1,7 +1,7 @@
 // Greenhouse public job board API
 // GET https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true
 import type { Fetcher, Job } from "../models.js";
-import { htmlToText, looksRemote } from "../text.js";
+import { htmlToReadableText, looksRemote } from "../text.js";
 
 // Only the fields we use. TypeScript checks we read them correctly.
 interface GreenhouseJob {
@@ -29,7 +29,7 @@ export function normalize(company: string, payload: GreenhouseResponse): Job[] {
       location,
       remote: looksRemote(location),
       url: item.absolute_url,
-      description: htmlToText(item.content),
+      description: htmlToReadableText(item.content),
       // first_published = when it went live; updated_at changes on any edit, so it's only a fallback
       postedAt: item.first_published ? new Date(item.first_published) : item.updated_at ? new Date(item.updated_at) : null,
     };

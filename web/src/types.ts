@@ -13,6 +13,10 @@ export interface Match {
   url: string;
   postedAt: string | null;
   reasons: string[];
+  level: "internship" | "entry" | "mid" | "experienced";
+  workType: "remote" | "hybrid" | "onsite";
+  minYears: number | null;
+  role: string;
   score?: number;
   fit?: Fit;
 }
@@ -156,3 +160,24 @@ export interface Connection {
   position: string;
   connectedOn: string | null;
 }
+
+// One job with its full description (GET /api/jobs/:id)
+export interface JobFull {
+  id: string;
+  company: string;
+  title: string;
+  location: string;
+  url: string;
+  description: string;
+  postedAt: string | null;
+}
+
+// Autofill profile (read by the Chrome extension)
+export type Profile = Partial<Record<
+  | "firstName" | "lastName" | "email" | "phone" | "city"
+  | "linkedin" | "github" | "portfolio"
+  | "school" | "degree" | "major" | "gradDate"
+  | "currentCompany" | "currentTitle"
+  | "authorizedToWork" | "needsSponsorship" | "howHeard",
+  string
+>>;

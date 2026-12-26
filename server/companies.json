@@ -4,7 +4,6 @@
   {"name": "NewsBreak", "ats": "greenhouse", "board": "newsbreak"},
   {"name": "Drata", "ats": "ashby", "board": "drata"},
   {"name": "Gauntlet", "ats": "lever", "board": "gauntlet"},
-
   {"name": "Airbnb", "ats": "greenhouse", "board": "airbnb"},
   {"name": "Stripe", "ats": "greenhouse", "board": "stripe"},
   {"name": "Figma", "ats": "greenhouse", "board": "figma"},
@@ -27,13 +26,14 @@
   {"name": "Chime", "ats": "greenhouse", "board": "chime"},
   {"name": "Gusto", "ats": "greenhouse", "board": "gusto"},
   {"name": "Scale AI", "ats": "greenhouse", "board": "scaleai"},
-
   {"name": "Ramp", "ats": "ashby", "board": "ramp"},
   {"name": "Linear", "ats": "ashby", "board": "linear"},
   {"name": "Supabase", "ats": "ashby", "board": "supabase"},
   {"name": "PostHog", "ats": "ashby", "board": "posthog"},
   {"name": "Notion", "ats": "ashby", "board": "notion"},
-
   {"name": "Palantir", "ats": "lever", "board": "palantir"},
-  {"name": "Spotify", "ats": "lever", "board": "spotify"}
+  {"name": "Spotify", "ats": "lever", "board": "spotify"},
+  {"name": "Visa", "ats": "smartrecruiters", "board": "Visa"},
+  {"name": "ServiceNow", "ats": "smartrecruiters", "board": "ServiceNow"},
+  {"name": "Hugging Face", "ats": "workable", "board": "huggingface"}
 ]

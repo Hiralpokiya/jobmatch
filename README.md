@@ -7,8 +7,8 @@ Built because auto-apply tools sent 9,000+ untargeted applications for me with a
 ## How it works
 
 ```
-Greenhouse / Lever / Ashby public APIs
-              │  (collect.py, one adapter per ATS)
+Greenhouse / Lever / Ashby / SmartRecruiters / Workable public APIs
+              │  (collect.ts, one adapter per ATS)
               ▼
    normalized Job model  ──►  explainable filters  ──►  Postgres + pgvector
                                (seniority, years,          │

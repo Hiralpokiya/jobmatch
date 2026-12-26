@@ -1,4 +1,5 @@
 // Routes for the "apply well" helpers: resume match, honest tailoring, and referrals.
+//   GET  /api/jobs/:id           -> one job with its full description (for the job page)
 //   GET  /api/jobs/:id/keywords  -> which of the job's skills are on your resume
 //   POST /api/jobs/:id/tailor    -> tailored resume text + flags to double-check
 //   GET  /api/connections        -> how many LinkedIn connections are imported
@@ -33,6 +34,16 @@ export function assistRouter({ lookupJob, chat, connections, resumeFile }: Assis
     if (!resume) return { ok: false, status: 400, error: "Pick a resume on the Resumes page first." };
     return { ok: true, job, resume };
   }
+
+  router.get("/jobs/:id", async (req, res) => {
+    try {
+      const job = await lookupJob(req.params.id);
+      if (!job) return void res.status(404).json({ error: "Job not found. Click Run collector to load today's jobs." });
+      res.json({ ...job, id: `${job.source}:${job.externalId}`, postedAt: job.postedAt?.toISOString() ?? null });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
 
   router.get("/jobs/:id/keywords", async (req, res) => {
     try {

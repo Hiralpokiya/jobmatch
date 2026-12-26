@@ -1,0 +1,10 @@
+{
+  "name": "Acme",
+  "jobs": [
+    { "title": "Full Stack Engineer", "shortcode": "AB12CD34", "url": "https://apply.workable.com/j/AB12CD34",
+      "published_on": "2026-12-15", "telecommuting": false, "city": "New York", "state": "New York",
+      "country": "United States", "description": "&lt;p&gt;React and Node.js.&lt;/p&gt;&lt;p&gt;1+ years of experience.&lt;/p&gt;" },
+    { "title": "Backend Engineer", "shortcode": "EF56GH78", "telecommuting": true, "country": "United States",
+      "description": "&lt;p&gt;Go services.&lt;/p&gt;" }
+  ]
+}

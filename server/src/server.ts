@@ -4,6 +4,7 @@
 //   GET /api/jobs      -> every collected job with its funnel stage (?stage=all|passed&q=&page=)
 //   POST /api/score    -> filters + match score for one pasted job
 //   /api/jobs/:id/keywords, /api/jobs/:id/tailor, /api/connections, /api/referrals -> see assistRoutes.ts
+//   GET/PUT /api/profile -> autofill answers for the Chrome extension (see profile.ts)
 //   GET  /api/resume   -> is a resume uploaded, and how long is it
 //   POST /api/resume   -> upload a resume (PDF or .txt); it stays until removed
 //   DELETE /api/resume -> remove the saved resume
@@ -27,6 +28,7 @@ import { resumesRouter } from "./resumesRoutes.js";
 import { assistRouter, type JobLookup } from "./assistRoutes.js";
 import { openAIChat, type ChatFn } from "./tailor.js";
 import { pgConnectionStore, type ConnectionStore } from "./connections.js";
+import { pgProfileStore, profileRouter, type ProfileStore } from "./profile.js";
 
 // Load secrets from jobmatch/.env (OPENAI_API_KEY) if the file exists.
 try {
@@ -90,6 +92,7 @@ export interface Extras {
   lookupJob?: JobLookup;
   chat?: () => ChatFn | null;
   connections?: ConnectionStore;
+  profile?: ProfileStore;
 }
 
 // Scores one pasted job. Tests pass a fake scorer so they never call OpenAI.
@@ -117,10 +120,11 @@ export function createApp(
   extras: Extras = {},
 ) {
   // One shared pool for all stores (only created when a real store is needed).
-  const pool = !applications || !resumes || !extras.connections ? createPool() : null;
+  const pool = !applications || !resumes || !extras.connections || !extras.profile ? createPool() : null;
   applications ??= pgStore(pool!);
   resumes ??= pgResumeStore(pool!);
   const connections = extras.connections ?? pgConnectionStore(pool!);
+  const profile = extras.profile ?? pgProfileStore(pool!);
 
   const infoFile = new URL(resumeFile.href.replace(/\.txt$/, ".json"));
   const app = express();
@@ -148,6 +152,7 @@ export function createApp(
     cache = null; // next /api/matches re-scores against the new resume
   }
   app.use("/api/resumes", resumesRouter(resumes, onActiveResumeChange));
+  app.use("/api/profile", profileRouter(profile));
   app.use("/api", assistRouter({
     lookupJob: extras.lookupJob ?? liveLookup,
     chat: extras.chat ?? liveChat,
@@ -278,5 +283,6 @@ export const app = createApp();
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const port = Number(process.env.PORT ?? 4000);
-  app.listen(port, () => console.log(`API on http://localhost:${port}`));
+  // 127.0.0.1 = only this computer can connect (your profile has your phone and email).
+  app.listen(port, "127.0.0.1", () => console.log(`API on http://localhost:${port}`));
 }

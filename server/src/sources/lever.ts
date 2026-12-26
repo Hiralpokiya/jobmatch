@@ -10,7 +10,7 @@
 //   - remote if workplaceType === "remote" OR the location says remote
 // Then run: npm test   (test/lever.test.ts will tell you what's still wrong)
 import type { Fetcher, Job } from "../models.js";
-import { looksRemote } from "../text.js";
+import { htmlToReadableText, looksRemote } from "../text.js";
 
 interface LeverPosting {
   id: string;
@@ -18,7 +18,9 @@ interface LeverPosting {
   hostedUrl: string;
   categories?: { location?: string };
   workplaceType?: string;
-  descriptionPlain?: string;
+  descriptionPlain?: string;          // the intro only
+  lists?: { text?: string; content?: string }[]; // "What you'll do", "Requirements" ... (content is HTML)
+  additionalPlain?: string;           // closing section (benefits, EEO)
   createdAt?: number;                 // milliseconds since 1970
 }
 
@@ -33,7 +35,12 @@ export function normalize(company: string, payload: LeverPosting[]): Job[] {
       location,
       remote: item.workplaceType === "remote" || looksRemote(location),
       url: item.hostedUrl,
-      description: (item.descriptionPlain ?? "").trim(),
+      // Lever splits the posting into intro + titled lists + closing; join them back together.
+      description: [
+        item.descriptionPlain ?? "",
+        ...(item.lists ?? []).map((l) => `${l.text ?? ""}\n${htmlToReadableText(l.content)}`),
+        item.additionalPlain ?? "",
+      ].map((part) => part.trim()).filter(Boolean).join("\n\n"),
       postedAt: item.createdAt ? new Date(item.createdAt) : null,
     };
   });

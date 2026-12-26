@@ -54,6 +54,10 @@ export interface Match {
   url: string;
   postedAt: string | null;
   reasons: string[];
+  level: Level;          // internship / entry / mid / experienced
+  workType: WorkType;    // remote / hybrid / onsite
+  minYears: number | null; // years the posting asks for, if it says
+  role: RoleCategory;
   score?: number;        // similarity to the resume (week 2), higher = better fit
   fit?: "strong" | "good" | "possible"; // score shown as a label, relative to today's list
 }
@@ -148,6 +152,10 @@ export function buildMatches(
         url: job.url,
         postedAt: job.postedAt ? job.postedAt.toISOString() : null,
         reasons: reasons.length ? reasons : ["passes all rules"],
+        level: result.level,
+        workType: result.workType,
+        minYears: result.minYears,
+        role: result.role,
       };
       byKey.set(groupKey(job), match);
       matches.push(match);

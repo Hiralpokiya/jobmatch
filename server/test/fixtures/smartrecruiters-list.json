@@ -1,0 +1,9 @@
+{
+  "totalFound": 2,
+  "content": [
+    { "id": "744000001", "name": "Software Engineer, New Grad", "releasedDate": "2026-12-20T10:00:00.000Z",
+      "location": { "city": "Austin", "region": "TX", "country": "us", "remote": false } },
+    { "id": "744000002", "name": "Data Engineer", "releasedDate": "2026-12-18T10:00:00.000Z",
+      "location": { "city": "Berlin", "country": "de", "remote": true } }
+  ]
+}

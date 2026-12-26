@@ -54,6 +54,11 @@ describe("resume match + tailoring routes", () => {
     expect(res.body).toEqual({ matched: ["TypeScript", "PostgreSQL"], missing: ["React"], coverage: 0.67 });
   });
 
+  it("returns one job with its description", async () => {
+    const res = await call(await setup(), "GET", `/api/jobs/${encodeURIComponent("greenhouse:42")}`);
+    expect(res.body).toMatchObject({ id: "greenhouse:42", title: "Software Engineer", description: "We use TypeScript, React and PostgreSQL." });
+  });
+
   it("404 for a job that isn't loaded", async () => {
     expect((await call(await setup(), "GET", "/api/jobs/nope/keywords")).status).toBe(404);
   });

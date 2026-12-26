@@ -4,6 +4,7 @@ import type { Match } from "../src/matches.js";
 
 const match = (id: string): Match => ({
   id, company: "Acme", title: id, location: "", locations: [], postings: [], remote: false, url: "", postedAt: null, reasons: [],
+  level: "entry", workType: "onsite", minYears: null, role: "Software Engineering",
 });
 
 // A fake embedder: no internet, no API key. Each text gets a fixed vector.

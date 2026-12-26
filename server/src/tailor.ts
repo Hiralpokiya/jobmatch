@@ -52,7 +52,8 @@ export function findNewClaims(original: string, tailored: string): string[] {
   }
 
   // 3. Capitalised names (companies, products) that never appear in the original
-  const names = tailored.match(/\b[A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)*\s+(?:Inc|LLC|LLP|Ltd|Corp)\b\.?/g) ?? [];
+  //    Words are joined by spaces only (not line breaks), so a heading on the line above isn't glued on.
+  const names = tailored.match(/\b[A-Z][a-zA-Z]+(?:[ \t]+[A-Z][a-zA-Z]+)*[ \t]+(?:Inc|LLC|LLP|Ltd|Corp)\b\.?/g) ?? [];
   for (const name of new Set(names)) if (!orig.includes(norm(name))) flags.push(`"${name}" isn't in your resume`);
 
   return flags;

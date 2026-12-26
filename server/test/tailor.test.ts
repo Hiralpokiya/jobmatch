@@ -27,6 +27,10 @@ describe("findNewClaims", () => {
   it("passes text that only reuses resume facts", () => {
     expect(findNewClaims(RESUME, "• Cut page load time by 30% with Node.js REST APIs.")).toEqual([]);
   });
+  it("doesn't glue a heading onto a company name on the next line", () => {
+    expect(findNewClaims(RESUME, "EXPERIENCE\nAcme Inc Jan 2024 – Present")).toEqual([]);
+  });
+
   it("flags invented numbers, skills and companies", () => {
     const flags = findNewClaims(RESUME, "• Led a team at Globex Corp and improved revenue by 45% using Kubernetes.");
     expect(flags).toEqual([

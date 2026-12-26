@@ -1,5 +1,5 @@
 // Left navigation. Clicking a page tells App which page to show (no router needed for two pages).
-export type Page = "matches" | "applications" | "resumes";
+export type Page = "matches" | "applications" | "resumes" | "profile";
 
 interface Props {
   matchCount: number;
@@ -30,9 +30,12 @@ export function Sidebar({ matchCount, companies, page, onNavigate }: Props) {
         <button type="button" className={page === "resumes" ? "active" : ""} aria-current={page === "resumes" ? "page" : undefined} onClick={() => onNavigate("resumes")}>
           Resumes
         </button>
+        <button type="button" className={page === "profile" ? "active" : ""} aria-current={page === "profile" ? "page" : undefined} onClick={() => onNavigate("profile")}>
+          Profile &amp; autofill
+        </button>
       </div>
       <div className="sidebar-note">
-        Sources: Greenhouse, Lever and Ashby public job boards. {companies} companies tracked.
+        Sources: Greenhouse, Lever, Ashby, SmartRecruiters and Workable public job boards. {companies} companies tracked.
       </div>
     </nav>
   );

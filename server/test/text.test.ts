@@ -16,3 +16,12 @@ describe("looksRemote", () => {
     expect(looksRemote("Irvine, CA", null)).toBe(false);
   });
 });
+
+import { htmlToReadableText } from "../src/text.js";
+
+describe("htmlToReadableText", () => {
+  it("keeps paragraphs, headings and bullets", () => {
+    const html = "&lt;h3&gt;What you'll do&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Build &lt;b&gt;React&lt;/b&gt; apps&lt;/li&gt;&lt;li&gt;Ship&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;Benefits&lt;/p&gt;&lt;p&gt;&lt;br&gt;&lt;/p&gt;&lt;p&gt;&lt;br&gt;&lt;/p&gt;&lt;p&gt;Apply now.&lt;/p&gt;";
+    expect(htmlToReadableText(html)).toBe("What you'll do\n\n• Build React apps\n\n• Ship\n\nBenefits\n\nApply now.");
+  });
+});

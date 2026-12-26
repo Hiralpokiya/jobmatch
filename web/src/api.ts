@@ -1,4 +1,4 @@
-import type { Application, Connection, FilterOptions, JobsPage, KeywordReport, TailorResult, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status } from "./types";
+import type { Application, Connection, JobFull, Profile, FilterOptions, JobsPage, KeywordReport, TailorResult, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status } from "./types";
 
 // Calls our Express API. "/api/..." is forwarded to port 4000 by Vite (see vite.config.ts).
 // Your filter choices as URL params: ?levels=entry,mid&countries=United States&posted=168 ...
@@ -171,4 +171,22 @@ export async function importConnections(file: File): Promise<{ imported: number 
 
 export async function fetchReferrals(company: string): Promise<{ company: string; connections: Connection[] }> {
   return json(await fetch(`/api/referrals?${new URLSearchParams({ company })}`));
+}
+
+export async function fetchJob(jobId: string): Promise<JobFull> {
+  return json(await fetch(jobPath(jobId)));
+}
+
+// ---- Autofill profile ----
+export async function fetchProfile(): Promise<Profile> {
+  return json(await fetch("/api/profile"));
+}
+
+export async function saveProfile(profile: Profile): Promise<Profile> {
+  const res = await fetch("/api/profile", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(profile),
+  });
+  return json(res);
 }

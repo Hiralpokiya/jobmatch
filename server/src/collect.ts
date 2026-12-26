@@ -5,11 +5,13 @@ import type { Fetcher, Job } from "./models.js";
 import * as greenhouse from "./sources/greenhouse.js";
 import * as lever from "./sources/lever.js";
 import * as ashby from "./sources/ashby.js";
+import * as smartrecruiters from "./sources/smartrecruiters.js";
+import * as workable from "./sources/workable.js";
 import { evaluate } from "./filters.js";
 
 export interface Company {
   name: string;
-  ats: "greenhouse" | "lever" | "ashby";
+  ats: "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "workable";
   board: string;
 }
 
@@ -17,6 +19,8 @@ const FETCHERS: Record<Company["ats"], Fetcher> = {
   greenhouse: greenhouse.fetchJobs,
   lever: lever.fetchJobs,
   ashby: ashby.fetchJobs,
+  smartrecruiters: smartrecruiters.fetchJobs,
+  workable: workable.fetchJobs,
 };
 
 // One failing company must not stop the whole run, so errors are collected, not thrown.
