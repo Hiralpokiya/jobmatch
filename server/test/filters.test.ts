@@ -40,7 +40,13 @@ describe("evaluate: titles", () => {
   it("rejects internships", () => {
     expect(evaluate(job("Software Engineering Intern (Summer 2027)")).reasons).toContain("internship");
   });
-});
+
+  it("rejects non-software roles", () => {
+    const r = evaluate(job("Account Executive, Enterprise"));
+    expect(r.eligible).toBe(false);
+    expect(r.reasons).toContain("not a software/data role");
+  });
+});          
 
 describe("evaluate: description blockers", () => {
   it.each([
