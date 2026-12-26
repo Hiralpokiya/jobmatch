@@ -3,7 +3,7 @@
 //   multiple = false -> pick exactly one (the panel closes after you pick)
 //   searchable       -> adds a search box (for long lists like countries)
 //   layout = "list"  -> one choice per row with its description underneath (radio style)
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 export interface Choice<T extends string> {
   value: T;
@@ -23,10 +23,12 @@ interface Props<T extends string> {
   disabled?: boolean;
   footer?: string;
   layout?: "chips" | "list";
+  header?: ReactNode; // extra controls at the top of the panel (e.g. Show only / Hide)
+  searchPlaceholder?: string;
 }
 
 export function Dropdown<T extends string>({
-  label, summary, choices, value, onChange, multiple = true, searchable = false, disabled, footer, layout = "chips",
+  label, summary, choices, value, onChange, multiple = true, searchable = false, disabled, footer, layout = "chips", header, searchPlaceholder = "Search",
 }: Props<T>) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -82,11 +84,12 @@ export function Dropdown<T extends string>({
       </button>
       {open && (
         <div className={`dd-panel${searchable ? " dd-panel-wide" : ""}`} role="group" aria-label={label}>
+          {header}
           {searchable && (
             <input
               type="search"
               className="dd-search"
-              placeholder="Search"
+              placeholder={searchPlaceholder}
               aria-label={`Search ${label.toLowerCase()}`}
               value={query}
               onChange={(e) => setQuery(e.target.value)}

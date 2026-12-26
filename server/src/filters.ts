@@ -2,6 +2,7 @@
 // so the dashboard can switch rules off and show what that changes.
 import type { Job } from "./models.js";
 import { NOT_LISTED, US, detectCountries } from "./countries.js";
+import { DEFAULT_ROLES, roleOf, type RoleCategory } from "./roles.js";
 
 // The rules you can see as pills on the dashboard.
 //   sponsorship is always on: the server refuses to switch it off.
@@ -26,6 +27,8 @@ export interface Criteria {
   countries: string[];              // e.g. ["United States", "Not listed"]
   workTypes: WorkType[];
   postedWithinHours: number | null; // null = all time
+  roles: RoleCategory[];
+  roleMode: "show" | "hide";        // show only these roles, or hide these roles
   now: number;                      // "current time" (tests pass a fixed one)
 }
 export const DEFAULT_COUNTRIES = [US, NOT_LISTED];
@@ -34,6 +37,8 @@ export const DEFAULT_CRITERIA: Omit<Criteria, "now"> = {
   countries: DEFAULT_COUNTRIES,
   workTypes: [...WORK_TYPES],
   postedWithinHours: null,
+  roles: DEFAULT_ROLES,
+  roleMode: "show",
 };
 
 export interface FilterResult {
@@ -43,6 +48,7 @@ export interface FilterResult {
   level: Level;
   countries: string[];   // where the job is; ["Not listed"] if the posting doesn't say
   workType: WorkType;
+  role: RoleCategory;
   failed: { rule: Rule; reason: string }[]; // every rule it broke, with the message
 }
 
@@ -62,8 +68,6 @@ const LEVEL_TWO = /\b(ii|2)\s*$|\bii\b/i; // "Software Engineer II" = mid level
 const INTERN = /\b(intern|internship|co-?op)\b/i;
 const EARLY = /\b(new grad|new college grad|early career|university grad|graduate|junior|jr\.?|associate|entry[- ]level|engineer i|developer i)\b/i;
 
-const SOFTWARE_ROLE = /\b(software|developer|full[- ]?stack|front[- ]?end|back[- ]?end|web|data engineer|analytics engineer|data analyst|qa|quality engineer|sdet|support engineer|platform|devops|site reliability)\b/i;
-const HARDWARE_ROLE = /\b(firmware|signal integrity|hardware|asic|fpga|kernel|embedded)\b/i;
 
 // Patterns on the DESCRIPTION
 const CLEARANCE = /(security clearance|secret clearance|ts\/sci|top secret|active clearance|clearance required)/i;
@@ -100,7 +104,7 @@ export function workTypeOf(job: Job): WorkType {
 }
 
 export function evaluate(job: Job, criteria: Partial<Criteria> = {}): FilterResult {
-  const { levels, countries: wanted, workTypes, postedWithinHours } = { ...DEFAULT_CRITERIA, ...criteria };
+  const { levels, countries: wanted, workTypes, postedWithinHours, roles, roleMode } = { ...DEFAULT_CRITERIA, ...criteria };
   const now = criteria.now ?? Date.now();
   const reasons: string[] = [];
   const failed: FilterResult["failed"] = [];
@@ -121,8 +125,13 @@ export function evaluate(job: Job, criteria: Partial<Criteria> = {}): FilterResu
   if (CLEARANCE.test(job.description)) reject("clearance", "requires security clearance");
   if (CITIZENSHIP.test(job.description)) reject("clearance", "requires US citizenship");
   if (NO_SPONSORSHIP.test(job.description)) reject("sponsorship", "states no visa sponsorship");
-  if (!SOFTWARE_ROLE.test(job.title)) reject("role", "not a software/data role");
-  if (HARDWARE_ROLE.test(job.title)) reject("role", "hardware/low-level role");
+  const role = roleOf(job.title);
+  const listed = roles.includes(role);
+  if (roleMode === "show" ? !listed : listed) {
+    const defaultRoles = roleMode === "show" && roles.length === DEFAULT_ROLES.length && DEFAULT_ROLES.every((r) => roles.includes(r));
+    if (defaultRoles) reject("role", role === "Hardware & Electrical" ? "hardware/low-level role" : "not a software/data role");
+    else reject("role", roleMode === "show" ? `${role} role` : `${role} role (hidden)`);
+  }
 
   const found = detectCountries(`${job.title} ${job.location}`);
   const countries = found.length ? found : [NOT_LISTED];
@@ -147,5 +156,5 @@ export function evaluate(job: Job, criteria: Partial<Criteria> = {}): FilterResu
     if (EARLY.test(job.title)) reasons.push("early-career title");
     if (workType !== "onsite") reasons.push(workType);
   }
-  return { eligible, reasons, minYears, level, countries, workType, failed };
+  return { eligible, reasons, minYears, level, countries, workType, role, failed };
 }

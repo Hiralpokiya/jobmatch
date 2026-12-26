@@ -8,6 +8,8 @@ export function filterParams(f: FilterOptions): Record<string, string> {
     countries: f.countries.join(","),
     workTypes: f.workTypes.join(","),
     posted: f.postedWithinHours === null ? "" : String(f.postedWithinHours),
+    roles: f.roles.join(","),
+    roleMode: f.roleMode,
     off: f.off.join(","),
   };
 }

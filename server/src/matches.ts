@@ -1,16 +1,18 @@
 // Turns collected jobs into what the dashboard shows: funnel counts + the eligible list.
 import { DEFAULT_CRITERIA, LEVELS, LEVEL_AND_VISA_RULES, RULES, WORK_TYPES, evaluate, type Level, type Rule, type WorkType } from "./filters.js";
 import type { Job } from "./models.js";
+import { ROLE_CATEGORIES, type RoleCategory } from "./roles.js";
 
 // Everything picked in the filter row. These rules can be switched off:
 //   clearance + sponsorship together = the "Sponsorship" dropdown ("Needs sponsorship" keeps both on)
-//   role = the "Software and data roles" pill
-export const SWITCHABLE: Rule[] = ["clearance", "sponsorship", "role"];
+export const SWITCHABLE: Rule[] = ["clearance", "sponsorship"];
 export interface FilterOptions {
   levels: Level[];
   countries: string[];
   workTypes: WorkType[];
   postedWithinHours: number | null; // null = all time
+  roles: RoleCategory[];
+  roleMode: "show" | "hide";
   off: Rule[];
 }
 export const DEFAULT_OPTIONS: FilterOptions = { ...DEFAULT_CRITERIA, off: [] };
@@ -25,18 +27,21 @@ export function parseFilterOptions(query: Record<string, unknown>): FilterOption
   const workTypes = pick(query.workTypes, WORK_TYPES);
   const countries = [...new Set(list(query.countries).map((c) => c.slice(0, 40)))].slice(0, 60).sort();
   const posted = Number(query.posted);
+  const roles = pick(query.roles, ROLE_CATEGORIES);
   const off = list(query.off).filter((r): r is Rule => (RULES as readonly string[]).includes(r) && SWITCHABLE.includes(r as Rule));
   return {
     levels: levels.length ? levels : DEFAULT_OPTIONS.levels,
     countries: countries.length ? countries : DEFAULT_OPTIONS.countries,
     workTypes: workTypes.length ? workTypes : DEFAULT_OPTIONS.workTypes,
     postedWithinHours: POSTED_CHOICES.includes(posted) ? posted : null,
+    roles: roles.length ? roles : DEFAULT_OPTIONS.roles,
+    roleMode: query.roleMode === "hide" ? "hide" : "show",
     off: [...new Set(off)].sort(),
   };
 }
 
 export const optionsKey = (o: FilterOptions) =>
-  [o.levels.join(","), o.countries.join(","), o.workTypes.join(","), o.postedWithinHours ?? "all", o.off.join(",")].join("|");
+  [o.levels.join(","), o.countries.join(","), o.workTypes.join(","), o.postedWithinHours ?? "all", o.roleMode, o.roles.join(","), o.off.join(",")].join("|");
 
 export interface Match {
   id: string;            // source + externalId, unique across platforms
@@ -78,6 +83,7 @@ export interface MatchesResponse {
   allJobs?: JobRow[];    // kept on the server; /api/jobs serves it page by page (too big to send at once)
   filters: FilterOptions; // the rules these results were built with
   countryCounts: { name: string; count: number }[]; // every country in today's jobs, for the dropdown
+  roleCounts: { name: string; count: number }[];    // jobs per role category, for the dropdown
 }
 
 // Same company + same title = the same job posted in several cities.
@@ -96,10 +102,12 @@ export function buildMatches(
   const byKey = new Map<string, Match>(); // groupKey -> the row we're adding cities to
   const allJobs: JobRow[] = [];
   const countryCount = new Map<string, number>();
+  const roleCount = new Map<string, number>();
 
   for (const job of jobs) {
     const result = evaluate(job, options);
     for (const c of result.countries) countryCount.set(c, (countryCount.get(c) ?? 0) + 1);
+    roleCount.set(result.role, (roleCount.get(result.role) ?? 0) + 1);
     const active = result.failed.filter((f) => !off.has(f.rule));  // broken rules that are switched ON
     const ignored = result.failed.filter((f) => off.has(f.rule));  // broken rules you switched OFF
     const eligible = active.length === 0;
@@ -155,6 +163,7 @@ export function buildMatches(
     updatedAt: new Date().toISOString(),
     allJobs,
     filters: { ...options, off: [...off].sort() },
+    roleCounts: ROLE_CATEGORIES.map((name) => ({ name, count: roleCount.get(name) ?? 0 })),
     countryCounts: [...countryCount].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
   };
 }

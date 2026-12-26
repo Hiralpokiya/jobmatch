@@ -107,14 +107,43 @@ describe("filter options (dropdowns + pills)", () => {
   });
 });
 
+describe("roles dropdown", () => {
+  const jobs = [
+    job("1", "Software Engineer", "Austin, TX"),
+    job("2", "Data Analyst", "Austin, TX"),
+    job("3", "Account Executive", "Austin, TX"),
+    job("4", "Product Designer", "Austin, TX"),
+  ];
+  const ids = (o: Partial<FilterOptions>) => buildMatches(jobs, 1, [], opts(o)).matches.map((m) => m.id);
+
+  it("default shows software and data roles only", () => {
+    expect(ids({})).toEqual(["lever:1", "lever:2"]);
+  });
+  it("show only: just the picked roles", () => {
+    expect(ids({ roles: ["Design (UX/UI)"] })).toEqual(["lever:4"]);
+  });
+  it("hide: everything except the picked roles", () => {
+    expect(ids({ roles: ["Sales & BD"], roleMode: "hide" })).toEqual(["lever:1", "lever:2", "lever:4"]);
+  });
+  it("counts jobs per role", () => {
+    const counts = buildMatches(jobs, 1).roleCounts.filter((r) => r.count > 0);
+    expect(counts).toEqual([
+      { name: "Software Engineering", count: 1 },
+      { name: "Data Engineering & Analytics", count: 1 },
+      { name: "Design (UX/UI)", count: 1 },
+      { name: "Sales & BD", count: 1 },
+    ]);
+  });
+});
+
 describe("parseFilterOptions", () => {
   it("reads the URL and ignores unknown values", () => {
     expect(parseFilterOptions({
       levels: "mid,entry,wizard", countries: "United States,Canada", workTypes: "remote,beach",
-      posted: "168", off: "role,sponsorship,nonsense,level",
+      posted: "168", off: "role,sponsorship,nonsense,level", roles: "Sales & BD,Wizardry", roleMode: "hide",
     })).toEqual({
       levels: ["entry", "mid"], countries: ["Canada", "United States"], workTypes: ["remote"],
-      postedWithinHours: 168, off: ["role", "sponsorship"],
+      postedWithinHours: 168, roles: ["Sales & BD"], roleMode: "hide", off: ["sponsorship"],
     });
     expect(parseFilterOptions({ posted: "5" })).toEqual(DEFAULT_OPTIONS);
   });

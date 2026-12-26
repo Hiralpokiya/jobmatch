@@ -26,6 +26,7 @@ export interface MatchesResponse {
   updatedAt: string;
   filters: FilterOptions;
   countryCounts: { name: string; count: number }[]; // every country in today's jobs
+  roleCounts: { name: string; count: number }[];    // jobs per role category
 }
 
 // Result of POST /api/score for one pasted job.
@@ -118,12 +119,16 @@ export interface FilterOptions {
   countries: string[];              // e.g. ["United States", "Not listed"]
   workTypes: WorkType[];
   postedWithinHours: number | null; // null = all time
-  off: Rule[];                      // pills switched off (clearance, role)
+  roles: string[];                  // role categories, e.g. "Software Engineering"
+  roleMode: "show" | "hide";        // show only these roles, or hide them
+  off: Rule[];                      // rules switched off (clearance + sponsorship = "No sponsorship needed")
 }
 export const DEFAULT_FILTERS: FilterOptions = {
   levels: ["entry"],
   countries: ["United States", "Not listed"],
   workTypes: ["remote", "hybrid", "onsite"],
   postedWithinHours: null,
+  roles: ["Software Engineering", "Data Engineering & Analytics", "Data Science & ML"],
+  roleMode: "show",
   off: [],
 };

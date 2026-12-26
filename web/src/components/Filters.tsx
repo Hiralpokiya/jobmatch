@@ -21,10 +21,6 @@ const LEVEL_CHOICES: Record<Level, Choice<Level>> = {
 
 const WORK_LABELS: Record<WorkType, string> = { remote: "Remote", hybrid: "Hybrid", onsite: "On-site" };
 
-const PILLS: { rule: Extract<Rule, "role">; label: string; offLabel: string }[] = [
-  { rule: "role", label: "Software and data roles", offLabel: "All job types" },
-];
-
 // "Needs sponsorship" keeps two rules on: no "we don't sponsor" jobs, and no citizenship/clearance jobs.
 const SPONSOR_RULES: Rule[] = ["sponsorship", "clearance"];
 const SPONSORSHIP: Choice<"needs" | "none">[] = [
@@ -35,6 +31,7 @@ const SPONSORSHIP: Choice<"needs" | "none">[] = [
 interface Props {
   filters: FilterOptions;
   countryCounts: { name: string; count: number }[];
+  roleCounts: { name: string; count: number }[];
   onChange: (filters: FilterOptions) => void;
   disabled?: boolean;
 }
@@ -46,10 +43,30 @@ function listSummary(values: string[], labelOf: (v: string) => string, noun: str
   return `${values.length} ${noun}`;
 }
 
-export function Filters({ filters, countryCounts, onChange, disabled }: Props) {
+export function Filters({ filters, countryCounts, roleCounts, onChange, disabled }: Props) {
   const set = (patch: Partial<FilterOptions>) => onChange({ ...filters, ...patch });
-  const isOn = (rule: Rule) => !filters.off.includes(rule);
-  const toggle = (rule: Rule) => set({ off: isOn(rule) ? [...filters.off, rule] : filters.off.filter((r) => r !== rule) });
+
+  const roleChoices: Choice<string>[] = roleCounts.map((r) => ({ value: r.name, label: r.name, count: r.count }));
+  const roleSummary =
+    filters.roleMode === "hide"
+      ? `Hiding ${filters.roles.length === 1 ? filters.roles[0] : `${filters.roles.length} roles`}`
+      : listSummary(filters.roles, (v) => v, "roles");
+  const roleModeSwitch = (
+    <div className="segmented" role="radiogroup" aria-label="Role filter mode">
+      {(["show", "hide"] as const).map((m) => (
+        <button
+          key={m}
+          type="button"
+          role="radio"
+          aria-checked={filters.roleMode === m}
+          className={filters.roleMode === m ? "on" : ""}
+          onClick={() => set({ roleMode: m })}
+        >
+          {m === "show" ? "Show only" : "Hide"}
+        </button>
+      ))}
+    </div>
+  );
   const changed = JSON.stringify(filters) !== JSON.stringify(DEFAULT_FILTERS);
 
   // Countries: US first, "Not listed" last, others by number of jobs. Keep picked ones even if no jobs today.
@@ -118,18 +135,18 @@ export function Filters({ filters, countryCounts, onChange, disabled }: Props) {
           disabled={disabled}
         />
 
-        {PILLS.map((p) => (
-          <button
-            key={p.rule}
-            type="button"
-            className={`chip chip-toggle${isOn(p.rule) ? " on" : ""}`}
-            aria-pressed={isOn(p.rule)}
-            onClick={() => toggle(p.rule)}
-            disabled={disabled}
-          >
-            {isOn(p.rule) ? `✓ ${p.label}` : p.offLabel}
-          </button>
-        ))}
+        <Dropdown
+          label="Roles"
+          summary={roleSummary}
+          choices={roleChoices}
+          value={filters.roles}
+          onChange={(roles) => set({ roles })}
+          searchable
+          searchPlaceholder="Search role"
+          header={roleModeSwitch}
+          disabled={disabled}
+          footer={filters.roleMode === "show" ? "Only jobs in the picked roles are shown." : "Jobs in the picked roles are hidden."}
+        />
 
 
         {changed && (
