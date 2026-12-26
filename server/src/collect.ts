@@ -5,6 +5,7 @@ import type { Fetcher, Job } from "./models.js";
 import * as greenhouse from "./sources/greenhouse.js";
 import * as lever from "./sources/lever.js";
 import * as ashby from "./sources/ashby.js";
+import { evaluate } from "./filters.js";
 
 export interface Company {
   name: string;
@@ -36,7 +37,10 @@ export async function collect(companies: Company[], fetchFn: typeof fetch = fetc
 if (import.meta.url === `file://${process.argv[1]}`) {
   const companies: Company[] = JSON.parse(await readFile(new URL("../companies.json", import.meta.url), "utf8"));
   const { jobs, errors } = await collect(companies);
-  console.log(`Fetched ${jobs.length} jobs from ${companies.length} companies.`);
-  for (const j of jobs.slice(0, 20)) console.log(`  ${j.company.padEnd(14)} ${j.title}`);
+  const eligible = jobs.filter((j) => evaluate(j).eligible);
+  console.log(`Fetched ${jobs.length} jobs from ${companies.length} companies; ${eligible.length} eligible.`);
+  for (const j of eligible) {
+    console.log(`  ${j.company.padEnd(14)} ${j.title.padEnd(55)} ${evaluate(j).reasons.join(", ")}`);
+  }
   for (const e of errors) console.error(`  ! ${e}`);
 }
