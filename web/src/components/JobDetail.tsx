@@ -1,5 +1,7 @@
 // Right-hand panel for the selected job.
+import { useEffect, useState } from "react";
 import type { Match } from "../types";
+import { placeLabel } from "../places";
 import { FitBadge } from "./FitBadge";
 
 const CHECKS = [
@@ -10,7 +12,16 @@ const CHECKS = [
   "Software or data role in the US",
 ];
 
-export function JobDetail({ match }: { match: Match | null }) {
+interface Props {
+  match: Match | null;
+  onApply: (match: Match) => void; // App opens the posting and asks "Did you apply?" when you come back
+  message: string | null;          // e.g. "Added to Applications"
+}
+
+export function JobDetail({ match, onApply, message }: Props) {
+  // Which city's posting to apply to (only matters when the job is in several cities).
+  const [postingIndex, setPostingIndex] = useState(0);
+  useEffect(() => setPostingIndex(0), [match?.id]);
   if (!match) {
     return <aside className="detail"><p className="muted">Select a job to see why it made the list.</p></aside>;
   }
@@ -18,7 +29,7 @@ export function JobDetail({ match }: { match: Match | null }) {
     <aside className="detail" aria-label="Selected job">
       <div>
         <span className="muted" style={{ fontSize: 13 }}>
-          {match.company} · {match.location || (match.remote ? "Remote" : "Location not listed")}
+          {match.company} · {placeLabel(match)}
         </span>
         <h2>{match.title}</h2>
         {match.fit && <div style={{ marginTop: 8 }}><FitBadge fit={match.fit} /></div>}
@@ -51,9 +62,26 @@ export function JobDetail({ match }: { match: Match | null }) {
       </div>
 
       <div className="actions">
-        <button type="button" className="btn btn-primary" disabled title="Coming soon">Draft referral note</button>
-        <a className="btn" href={match.url} target="_blank" rel="noreferrer">Open posting</a>
+        {match.postings.length > 1 && (
+          <label className="city-pick">
+            <span>Posted in {match.postings.length} cities. Apply for:</span>
+            <select value={postingIndex} onChange={(e) => setPostingIndex(Number(e.target.value))}>
+              {match.postings.map((p, i) => <option key={p.url} value={i}>{p.location || "Location not listed"}</option>)}
+            </select>
+          </label>
+        )}
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => {
+            const posting = match.postings[postingIndex] ?? match.postings[0];
+            onApply({ ...match, url: posting?.url ?? match.url, location: posting?.location ?? match.location });
+          }}
+        >
+          Apply
+        </button>
       </div>
+      {message && <p className="muted" role="status" style={{ margin: 0, fontSize: 13 }}>{message}</p>}
     </aside>
   );
 }

@@ -1,4 +1,5 @@
 // The list of eligible jobs. Clicking a row tells the parent which job is selected.
+import { placeLabel } from "../places";
 import type { Match } from "../types";
 import { FitBadge } from "./FitBadge";
 
@@ -30,7 +31,7 @@ export function JobsTable({ matches, selectedId, onSelect }: Props) {
               <th scope="row">{m.company}</th>
               <td>
                 <div className="role">{m.title}</div>
-                <div className="loc">{m.location || (m.remote ? "Remote" : "Location not listed")}</div>
+                <div className="loc" title={m.locations.join(" · ")}>{placeLabel(m)}</div>
               </td>
               <td>
                 <div className="tags">

@@ -1,19 +1,28 @@
 // Express API for the dashboard.
 //   GET /health        -> { ok: true }
 //   GET /api/matches   -> funnel counts + eligible jobs (cached for 10 minutes)
+//   GET /api/jobs      -> every collected job with its funnel stage (?stage=all|passed&q=&page=)
 //   POST /api/score    -> filters + match score for one pasted job
 //   GET  /api/resume   -> is a resume uploaded, and how long is it
 //   POST /api/resume   -> upload a resume (PDF or .txt); it stays until removed
 //   DELETE /api/resume -> remove the saved resume
+//   /api/applications  -> applications tracker (see applicationsRoutes.ts)
+//   /api/resumes       -> resume library; the active one is copied to resume.txt for scoring (see resumesRoutes.ts)
 import { readFile, rm, writeFile } from "node:fs/promises";
 import express from "express";
 import { collect, type Company } from "./collect.js";
-import { buildMatches, type MatchesResponse } from "./matches.js";
+import { buildMatches, optionsKey, parseFilterOptions, DEFAULT_OPTIONS, type FilterOptions, type MatchesResponse, type Stage } from "./matches.js";
+import type { Job } from "./models.js";
 import { openAIEmbed } from "./embeddings.js";
 import { rankMatches } from "./rank.js";
 import { fitForScore } from "./fit.js";
 import { resumeToText, MIN_RESUME_CHARS } from "./resume.js";
 import { scorePastedJob, type PastedJob, type ScoreResult } from "./score.js";
+import { pgStore, type ApplicationsStore } from "./applications.js";
+import { applicationsRouter } from "./applicationsRoutes.js";
+import { createPool } from "./db.js";
+import { pgResumeStore, type Resume, type ResumeStore } from "./resumes.js";
+import { resumesRouter } from "./resumesRoutes.js";
 
 // Load secrets from jobmatch/.env (OPENAI_API_KEY) if the file exists.
 try {
@@ -25,13 +34,22 @@ try {
 const TEN_MINUTES = 10 * 60 * 1000;
 const RESUME_FILE = new URL("../resume.txt", import.meta.url);
 
-// Loads fresh data. Tests pass a fake loader so they never touch the internet.
-export type Loader = () => Promise<MatchesResponse>;
+// Loads data for one set of filter options. Tests pass a fake loader so they never touch the internet.
+//   fresh = true -> fetch every job board again (the "Run collector" button)
+export type Loader = (options: FilterOptions, fresh: boolean) => Promise<MatchesResponse>;
 
-export const liveLoader: Loader = async () => {
-  const companies: Company[] = JSON.parse(await readFile(new URL("../companies.json", import.meta.url), "utf8"));
-  const { jobs, errors } = await collect(companies);
-  const result = buildMatches(jobs, companies.length, errors);
+// Fetching 34 boards takes 10-30 seconds, so keep the raw jobs for 10 minutes.
+// Switching a filter pill then only re-runs the (fast) filters, not the download.
+let collected: { jobs: Job[]; errors: string[]; companies: number; at: number } | null = null;
+
+export const liveLoader: Loader = async (options, fresh) => {
+  if (!collected || fresh || Date.now() - collected.at > TEN_MINUTES) {
+    const companies: Company[] = JSON.parse(await readFile(new URL("../companies.json", import.meta.url), "utf8"));
+    const { jobs, errors } = await collect(companies);
+    collected = { jobs, errors, companies: companies.length, at: Date.now() };
+  }
+  const { jobs } = collected;
+  const result = buildMatches(jobs, collected.companies, [...collected.errors], options);
 
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return result;
@@ -40,6 +58,12 @@ export const liveLoader: Loader = async () => {
   const resume = await readFile(RESUME_FILE, "utf8").catch(() => null);
   if (!resume) {
     result.errors.push("Upload a resume to see match scores");
+    return result;
+  }
+  // OpenAI takes a limited amount of text per request; past ~400 jobs we'd go over it (and it costs more).
+  const MAX_TO_SCORE = 400;
+  if (result.matches.length > MAX_TO_SCORE) {
+    result.errors.push(`Match labels skipped: ${result.matches.length} jobs is too many to score. Turn a rule back on to see them`);
     return result;
   }
   const jobTexts = new Map(jobs.map((j) => [`${j.source}:${j.externalId}`, `${j.title}\n${j.description}`]));
@@ -68,25 +92,91 @@ interface ResumeInfo {
   uploadedAt: string;
 }
 
-export function createApp(load: Loader = liveLoader, score: Scorer = liveScorer, resumeFile: URL = RESUME_FILE) {
+export function createApp(
+  load: Loader = liveLoader,
+  score: Scorer = liveScorer,
+  resumeFile: URL = RESUME_FILE,
+  applications?: ApplicationsStore,
+  resumes?: ResumeStore,
+) {
+  // One shared pool for both stores (only created when a real store is needed).
+  const pool = !applications || !resumes ? createPool() : null;
+  applications ??= pgStore(pool!);
+  resumes ??= pgResumeStore(pool!);
+
   const infoFile = new URL(resumeFile.href.replace(/\.txt$/, ".json"));
   const app = express();
   app.use(express.json());
 
   // Simple in-memory cache: fetching 700+ jobs takes a few seconds.
-  let cache: { data: MatchesResponse; at: number } | null = null;
+  let cache: { data: MatchesResponse; at: number; key: string } | null = null;
 
   app.get("/health", (_req, res) => {
     res.json({ ok: true });
   });
 
+  app.use("/api/applications", applicationsRouter(applications));
+
+  // The active resume is mirrored into resume.txt, which the matcher already reads.
+  async function onActiveResumeChange(active: Resume | null) {
+    if (active) {
+      await writeFile(resumeFile, active.content);
+      const info: ResumeInfo = { filename: `${active.name}${active.filename ? ` (${active.filename})` : ""}`, characters: active.content.length, uploadedAt: active.updatedAt };
+      await writeFile(infoFile, JSON.stringify(info));
+    } else {
+      await rm(resumeFile, { force: true });
+      await rm(infoFile, { force: true });
+    }
+    cache = null; // next /api/matches re-scores against the new resume
+  }
+  app.use("/api/resumes", resumesRouter(resumes, onActiveResumeChange));
+
+  // Results for the filter pills you have on right now. Changing a pill = new key = rebuild.
+  async function getData(options: FilterOptions = DEFAULT_OPTIONS, fresh = false): Promise<MatchesResponse> {
+    const key = optionsKey(options);
+    if (!cache || fresh || cache.key !== key || Date.now() - cache.at > TEN_MINUTES) {
+      cache = { data: await load(options, fresh), at: Date.now(), key };
+    }
+    return cache.data;
+  }
+
   app.get("/api/matches", async (req, res) => {
     try {
-      const fresh = req.query.refresh === "1";
-      if (!cache || fresh || Date.now() - cache.at > TEN_MINUTES) {
-        cache = { data: await load(), at: Date.now() };
-      }
-      res.json(cache.data);
+      const { allJobs: _all, ...data } = await getData(parseFilterOptions(req.query), req.query.refresh === "1");
+      res.json(data); // everything except the big all-jobs list
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  // Browse the whole funnel, 50 jobs at a time.
+  //   stage=all     -> all collected jobs
+  //   stage=passed  -> only jobs that passed the level/visa rules
+  //   q=react       -> search company, title, location and reasons
+  app.get("/api/jobs", async (req, res) => {
+    const PAGE_SIZE = 50;
+    const stage = req.query.stage === "passed" ? "passed" : "all";
+    const q = typeof req.query.q === "string" ? req.query.q.trim().toLowerCase().slice(0, 100) : "";
+    const page = Math.max(1, Number.parseInt(String(req.query.page ?? "1"), 10) || 1);
+    try {
+      const rows = (await getData(parseFilterOptions(req.query))).allJobs ?? [];
+      const passed: Stage[] = ["filtered", "shortlisted"];
+      const filtered = rows.filter((j) =>
+        (stage === "all" || passed.includes(j.stage)) &&
+        (!q || `${j.company} ${j.title} ${j.location} ${j.reasons.join(" ")}`.toLowerCase().includes(q)),
+      );
+      const counts = {
+        blocked: rows.filter((j) => j.stage === "blocked").length,
+        filtered: rows.filter((j) => j.stage === "filtered").length,
+        shortlisted: rows.filter((j) => j.stage === "shortlisted").length,
+      };
+      res.json({
+        total: filtered.length,
+        page,
+        pageSize: PAGE_SIZE,
+        counts,
+        jobs: filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+      });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }

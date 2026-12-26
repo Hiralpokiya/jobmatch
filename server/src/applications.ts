@@ -1,0 +1,105 @@
+// Applications tracker: the data shape, validation, and the Postgres store.
+import type pg from "pg";
+
+export const STATUSES = ["saved", "referral_asked", "applied", "interview", "offer", "rejected"] as const;
+export type Status = (typeof STATUSES)[number];
+
+export interface Application {
+  id: number;
+  company: string;
+  title: string;
+  url: string;
+  source: string | null;
+  externalId: string | null;
+  status: Status;
+  referralContact: string | null;
+  notes: string | null;
+  appliedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NewApplication {
+  company: string;
+  title: string;
+  url: string;
+  source?: string | null;
+  externalId?: string | null;
+  status?: Status;
+  referralContact?: string | null;
+  notes?: string | null;
+}
+
+// Everything the routes need from storage. Tests pass an in-memory fake;
+// the real server passes pgStore(pool). Same idea as fetchFn in the collectors.
+export interface ApplicationsStore {
+  list(): Promise<Application[]>;
+  create(input: NewApplication): Promise<Application>;
+  updateStatus(id: number, status: Status): Promise<Application | null>; // null = no such id
+}
+
+export function isStatus(value: unknown): value is Status {
+  return typeof value === "string" && (STATUSES as readonly string[]).includes(value);
+}
+
+// Thrown when the same posting URL is saved twice (Postgres error code 23505 = unique_violation).
+export class DuplicateError extends Error {}
+
+// Postgres columns are snake_case; our TypeScript is camelCase. Convert one row.
+function fromRow(r: Record<string, any>): Application {
+  return {
+    id: Number(r.id), // BIGSERIAL comes back as a string; our ids are small, so Number is safe
+    company: r.company,
+    title: r.title,
+    url: r.url,
+    source: r.source,
+    externalId: r.external_id,
+    status: r.status,
+    referralContact: r.referral_contact,
+    notes: r.notes,
+    appliedAt: r.applied_at ? new Date(r.applied_at).toISOString() : null,
+    createdAt: new Date(r.created_at).toISOString(),
+    updatedAt: new Date(r.updated_at).toISOString(),
+  };
+}
+
+export function pgStore(pool: pg.Pool): ApplicationsStore {
+  return {
+    async list() {
+      const { rows } = await pool.query("SELECT * FROM applications ORDER BY updated_at DESC");
+      return rows.map(fromRow);
+    },
+
+    async create(a) {
+      const status = a.status ?? "saved";
+      try {
+        // $1, $2 ... are placeholders. pg sends the values separately from the SQL,
+        // so a job title like  '); DROP TABLE applications; --  is just text. Never build SQL with `${}`.
+        const { rows } = await pool.query(
+          `INSERT INTO applications (company, title, url, source, external_id, status, referral_contact, notes, applied_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $6 = 'applied' THEN now() END)
+           RETURNING *`,
+          [a.company, a.title, a.url, a.source ?? null, a.externalId ?? null, status, a.referralContact ?? null, a.notes ?? null],
+        );
+        return fromRow(rows[0]);
+      } catch (err) {
+        if ((err as { code?: string }).code === "23505") throw new DuplicateError("This job is already in your tracker");
+        throw err;
+      }
+    },
+
+    async updateStatus(id, status) {
+      // COALESCE keeps the first applied date if you move a card back and forth.
+      const { rows } = await pool.query(
+        `UPDATE applications
+            SET status = $2,
+                applied_at = CASE WHEN $2 = 'applied' THEN COALESCE(applied_at, now()) ELSE applied_at END,
+                updated_at = now()
+          WHERE id = $1
+          RETURNING *`,
+        [id, status],
+      );
+      return rows[0] ? fromRow(rows[0]) : null;
+    },
+  };
+}

@@ -1,24 +1,31 @@
-// The three numbers at the top: collected -> passed level/visa rules -> eligible.
-import type { MatchesResponse } from "../types";
+// The three numbers at the top: collected -> passed level/visa rules -> shortlist.
+// Each card is a button: click it to see the jobs behind that number.
+import type { FunnelView, MatchesResponse } from "../types";
 
-export function FunnelCards({ funnel, companies }: Pick<MatchesResponse, "funnel" | "companies">) {
+interface Props extends Pick<MatchesResponse, "funnel" | "companies"> {
+  view: FunnelView;
+  onView: (view: FunnelView) => void;
+}
+
+export function FunnelCards({ funnel, companies, view, onView }: Props) {
+  const card = (key: FunnelView, label: string, value: number, sub: string) => (
+    <button
+      type="button"
+      className={`card card-button${view === key ? " highlight" : ""}`}
+      aria-pressed={view === key}
+      onClick={() => onView(key)}
+    >
+      <span className="label">{label}</span>
+      <span className="value">{value.toLocaleString()}</span>
+      <span className="sub">{sub}</span>
+      <span className="card-link">{view === key ? "Showing these jobs" : "View jobs →"}</span>
+    </button>
+  );
   return (
     <section className="funnel" aria-label="Funnel">
-      <div className="card">
-        <span className="label">Jobs collected</span>
-        <span className="value">{funnel.collected}</span>
-        <span className="sub">from {companies} company job boards</span>
-      </div>
-      <div className="card">
-        <span className="label">Passed level and visa rules</span>
-        <span className="value">{funnel.passedLevelAndVisa}</span>
-        <span className="sub">no senior titles, clearance or "no sponsorship"</span>
-      </div>
-      <div className="card highlight">
-        <span className="label">US software and data roles</span>
-        <span className="value">{funnel.eligible}</span>
-        <span className="sub">your shortlist for today</span>
-      </div>
+      {card("all", "Jobs collected", funnel.collected, `from ${companies} company job boards`)}
+      {card("passed", "Passed level and visa rules", funnel.passedLevelAndVisa, 'no senior titles, clearance or "no sponsorship"')}
+      {card("shortlist", "US software and data roles", funnel.eligible, "your shortlist for today")}
     </section>
   );
 }

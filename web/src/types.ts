@@ -7,6 +7,8 @@ export interface Match {
   company: string;
   title: string;
   location: string;
+  locations: string[];                           // every city this job is posted in
+  postings: { location: string; url: string }[]; // apply link per city
   remote: boolean;
   url: string;
   postedAt: string | null;
@@ -22,6 +24,8 @@ export interface MatchesResponse {
   errors: string[];
   scored: boolean;
   updatedAt: string;
+  filters: FilterOptions;
+  countryCounts: { name: string; count: number }[]; // every country in today's jobs
 }
 
 // Result of POST /api/score for one pasted job.
@@ -40,3 +44,86 @@ export interface ResumeStatus {
   characters: number;
   uploadedAt: string | null;
 }
+
+// Applications tracker (same shape as the server's Application).
+export const STATUSES = ["saved", "referral_asked", "applied", "interview", "offer", "rejected"] as const;
+export type Status = (typeof STATUSES)[number];
+
+export const STATUS_LABELS: Record<Status, string> = {
+  saved: "Saved",
+  referral_asked: "Referral asked",
+  applied: "Applied",
+  interview: "Interview",
+  offer: "Offer",
+  rejected: "Rejected",
+};
+
+export interface Application {
+  id: number;
+  company: string;
+  title: string;
+  url: string;
+  source: string | null;
+  externalId: string | null;
+  status: Status;
+  referralContact: string | null;
+  notes: string | null;
+  appliedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// Resume library
+export interface ResumeSummary {
+  id: number;
+  name: string;            // the role it's for, e.g. "Full-stack"
+  filename: string | null;
+  characters: number;
+  isActive: boolean;       // jobs are scored against the active one
+  updatedAt: string;
+}
+
+export interface Resume extends ResumeSummary {
+  content: string;
+}
+
+// One collected job and how far it got (GET /api/jobs).
+export type Stage = "blocked" | "filtered" | "shortlisted";
+export interface JobRow {
+  id: string;
+  company: string;
+  title: string;
+  location: string;
+  url: string;
+  stage: Stage;
+  reasons: string[];
+}
+export interface JobsPage {
+  total: number;
+  page: number;
+  pageSize: number;
+  counts: Record<Stage, number>;
+  jobs: JobRow[];
+}
+export type FunnelView = "all" | "passed" | "shortlist";
+
+// Filter pills (same names as server/src/filters.ts)
+export type Rule = "level" | "location" | "worktype" | "posted" | "clearance" | "role" | "sponsorship";
+export const LEVELS = ["internship", "entry", "mid", "experienced"] as const;
+export type Level = (typeof LEVELS)[number];
+export const WORK_TYPES = ["remote", "hybrid", "onsite"] as const;
+export type WorkType = (typeof WORK_TYPES)[number];
+export interface FilterOptions {
+  levels: Level[];                  // which experience levels you want
+  countries: string[];              // e.g. ["United States", "Not listed"]
+  workTypes: WorkType[];
+  postedWithinHours: number | null; // null = all time
+  off: Rule[];                      // pills switched off (clearance, role)
+}
+export const DEFAULT_FILTERS: FilterOptions = {
+  levels: ["entry"],
+  countries: ["United States", "Not listed"],
+  workTypes: ["remote", "hybrid", "onsite"],
+  postedWithinHours: null,
+  off: [],
+};

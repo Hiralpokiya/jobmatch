@@ -1,8 +1,21 @@
-import type { MatchesResponse, ResumeStatus, ScoreResult } from "./types";
+import type { Application, FilterOptions, JobsPage, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status } from "./types";
 
 // Calls our Express API. "/api/..." is forwarded to port 4000 by Vite (see vite.config.ts).
-export async function fetchMatches(refresh = false): Promise<MatchesResponse> {
-  const res = await fetch(`/api/matches${refresh ? "?refresh=1" : ""}`);
+// Your filter choices as URL params: ?levels=entry,mid&countries=United States&posted=168 ...
+export function filterParams(f: FilterOptions): Record<string, string> {
+  return {
+    levels: f.levels.join(","),
+    countries: f.countries.join(","),
+    workTypes: f.workTypes.join(","),
+    posted: f.postedWithinHours === null ? "" : String(f.postedWithinHours),
+    off: f.off.join(","),
+  };
+}
+
+export async function fetchMatches(refresh = false, filters?: FilterOptions): Promise<MatchesResponse> {
+  const params = new URLSearchParams(filters ? filterParams(filters) : {});
+  if (refresh) params.set("refresh", "1");
+  const res = await fetch(`/api/matches?${params}`);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error ?? `Server returned ${res.status}`);
@@ -44,4 +57,84 @@ export async function uploadResume(file: File): Promise<{ characters: number; pr
 export async function deleteResume(): Promise<void> {
   const res = await fetch("/api/resume", { method: "DELETE" });
   if (!res.ok) throw new Error(`Server returned ${res.status}`);
+}
+
+// ---- Applications tracker ----
+
+// Every fetch below checks res.ok: fetch only throws on network errors, NOT on 400/404/500.
+async function json<T>(res: Response): Promise<T> {
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error ?? `Server returned ${res.status}`);
+  return body as T;
+}
+
+export async function fetchApplications(): Promise<Application[]> {
+  return json(await fetch("/api/applications"));
+}
+
+// Saves a job from the matches list. Match ids look like "greenhouse:12345".
+export async function saveApplication(match: Match, status: Status = "saved"): Promise<Application> {
+  const [source, externalId] = match.id.split(":");
+  const res = await fetch("/api/applications", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ company: match.company, title: match.title, url: match.url, source, externalId, status }),
+  });
+  return json(res);
+}
+
+export async function moveApplication(id: number, status: Status): Promise<Application> {
+  const res = await fetch(`/api/applications/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+  return json(res);
+}
+
+// ---- Resume library ----
+
+export async function fetchResumes(): Promise<ResumeSummary[]> {
+  return json(await fetch("/api/resumes"));
+}
+
+export async function fetchResumeById(id: number): Promise<Resume> {
+  return json(await fetch(`/api/resumes/${id}`));
+}
+
+// name = the role it's for, e.g. "Data engineer". Headers must be plain ASCII, so encode it.
+export async function addResume(file: File, name: string): Promise<Resume> {
+  const res = await fetch("/api/resumes", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "X-Filename": encodeURIComponent(file.name),
+      "X-Resume-Name": encodeURIComponent(name),
+    },
+    body: file,
+  });
+  return json(res);
+}
+
+export async function saveResume(id: number, name: string, content: string): Promise<Resume> {
+  const res = await fetch(`/api/resumes/${id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, content }),
+  });
+  return json(res);
+}
+
+export async function activateResume(id: number): Promise<Resume> {
+  return json(await fetch(`/api/resumes/${id}/activate`, { method: "POST" }));
+}
+
+export async function removeResume(id: number): Promise<void> {
+  await json(await fetch(`/api/resumes/${id}`, { method: "DELETE" }));
+}
+
+// ---- Whole funnel ----
+export async function fetchJobs(stage: "all" | "passed", q: string, page: number, filters: FilterOptions): Promise<JobsPage> {
+  const params = new URLSearchParams({ stage, q, page: String(page), ...filterParams(filters) }); // encodes spaces etc. safely
+  return json(await fetch(`/api/jobs?${params}`));
 }

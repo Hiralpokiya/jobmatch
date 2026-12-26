@@ -10,6 +10,7 @@ interface GreenhouseJob {
   absolute_url: string;
   location?: { name?: string };
   updated_at?: string;
+  first_published?: string; // not on every board; we fall back to updated_at
   content?: string;
 }
 interface GreenhouseResponse {
@@ -29,7 +30,8 @@ export function normalize(company: string, payload: GreenhouseResponse): Job[] {
       remote: looksRemote(location),
       url: item.absolute_url,
       description: htmlToText(item.content),
-      postedAt: item.updated_at ? new Date(item.updated_at) : null,
+      // first_published = when it went live; updated_at changes on any edit, so it's only a fallback
+      postedAt: item.first_published ? new Date(item.first_published) : item.updated_at ? new Date(item.updated_at) : null,
     };
   });
 }

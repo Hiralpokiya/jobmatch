@@ -1,10 +1,14 @@
-// Left navigation. Only "Matches" exists so far; the rest are placeholders for later weeks.
+// Left navigation. Clicking a page tells App which page to show (no router needed for two pages).
+export type Page = "matches" | "applications" | "resumes";
+
 interface Props {
   matchCount: number;
   companies: number;
+  page: Page;
+  onNavigate: (page: Page) => void;
 }
 
-export function Sidebar({ matchCount, companies }: Props) {
+export function Sidebar({ matchCount, companies, page, onNavigate }: Props) {
   return (
     <nav className="sidebar" aria-label="Main">
       <div className="brand">
@@ -17,11 +21,15 @@ export function Sidebar({ matchCount, companies }: Props) {
         JobMatch
       </div>
       <div className="nav">
-        <a href="#" className="active">Matches <span>{matchCount}</span></a>
-        <a href="#">Applications</a>
-        <a href="#">Referrals</a>
-        <a href="#">Resume</a>
-        <a href="#">Companies</a>
+        <button type="button" className={page === "matches" ? "active" : ""} aria-current={page === "matches" ? "page" : undefined} onClick={() => onNavigate("matches")}>
+          Matches <span>{matchCount}</span>
+        </button>
+        <button type="button" className={page === "applications" ? "active" : ""} aria-current={page === "applications" ? "page" : undefined} onClick={() => onNavigate("applications")}>
+          Applications
+        </button>
+        <button type="button" className={page === "resumes" ? "active" : ""} aria-current={page === "resumes" ? "page" : undefined} onClick={() => onNavigate("resumes")}>
+          Resumes
+        </button>
       </div>
       <div className="sidebar-note">
         Sources: Greenhouse, Lever and Ashby public job boards. {companies} companies tracked.

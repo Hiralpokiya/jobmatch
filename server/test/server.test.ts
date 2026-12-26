@@ -45,3 +45,33 @@ describe("API", () => {
     expect(body.error).toBe("boom");
   });
 });
+
+describe("GET /api/jobs", () => {
+  const jobs = [job("Software Engineer, New Grad"), job("Senior Software Engineer"), job("Account Executive")];
+  const app = () => createApp(async () => buildMatches(jobs, 1));
+
+  it("lists every job with its stage, and keeps allJobs out of /api/matches", async () => {
+    const res = await get(app(), "/api/jobs?stage=all");
+    expect(res.body.total).toBe(3);
+    expect(res.body.counts).toEqual({ blocked: 1, filtered: 1, shortlisted: 1 });
+    expect((await get(app(), "/api/matches")).body.allJobs).toBeUndefined();
+  });
+
+  it("stage=passed hides jobs blocked by level/visa rules; q searches", async () => {
+    expect((await get(app(), "/api/jobs?stage=passed")).body.total).toBe(2);
+    expect((await get(app(), "/api/jobs?stage=all&q=account")).body.total).toBe(1);
+  });
+});
+
+describe("filter pills on the API", () => {
+  it("rebuilds with the rules in the URL; 'no sponsorship needed' shows no-sponsor jobs", async () => {
+    const jobs = [job("Software Engineer I"), job("Senior Software Engineer"), job("Software Engineer", "We do not sponsor visas.")];
+    const app = createApp(async (opts) => buildMatches(jobs, 1, [], opts));
+    expect((await get(app, "/api/matches")).body.funnel.eligible).toBe(1);
+    const res = await get(app, "/api/matches?levels=entry,experienced");
+    expect(res.body.funnel.eligible).toBe(2);           // senior back, no-sponsorship job still out
+    const all = await get(app, "/api/matches?levels=entry,experienced&off=clearance,sponsorship");
+    expect(all.body.funnel.eligible).toBe(3);           // "No sponsorship needed": every job
+    expect(all.body.filters).toMatchObject({ off: ["clearance", "sponsorship"] });
+  });
+});

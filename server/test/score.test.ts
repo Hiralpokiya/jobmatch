@@ -31,7 +31,7 @@ describe("scorePastedJob", () => {
 describe("POST /api/score", () => {
   async function post(body: unknown) {
     const app = createApp(async () => { throw new Error("unused"); }, async (job) => ({
-      eligible: true, reasons: [job.title], minYears: null, score: 0.5,
+      eligible: true, reasons: [job.title], minYears: null, level: "entry", countries: ["United States"], workType: "onsite", failed: [], score: 0.5,
     }));
     const server = app.listen(0);
     const { port } = server.address() as { port: number };
