@@ -35,6 +35,11 @@ export default function App() {
   }, []);
 
   const selected = data?.matches.find((m) => m.id === selectedId) ?? null;
+  const sorted = [...(data?.matches ?? [])].sort((a, b) => {
+  const aEarly = a.reasons.includes("early-career title") ? 0 : 1;
+  const bEarly = b.reasons.includes("early-career title") ? 0 : 1;
+  return aEarly - bEarly;
+});
 
   return (
     <div className="layout">
@@ -58,6 +63,7 @@ export default function App() {
             <FunnelCards funnel={data.funnel} companies={data.companies} />
             <Filters />
             <div className="content">
+            
               <JobsTable matches={data.matches} selectedId={selectedId} onSelect={setSelectedId} />
               <JobDetail match={selected} />
             </div>

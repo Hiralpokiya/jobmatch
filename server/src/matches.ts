@@ -15,6 +15,7 @@ export interface Match {
   url: string;
   postedAt: string | null;
   reasons: string[];
+  score?: number;        // similarity to the resume (week 2), higher = better fit
 }
 
 export interface MatchesResponse {
@@ -22,6 +23,7 @@ export interface MatchesResponse {
   companies: number;
   matches: Match[];
   errors: string[];
+  scored: boolean;       // false when no OpenAI key is set
   updatedAt: string;
 }
 
@@ -52,6 +54,7 @@ export function buildMatches(jobs: Job[], companies: number, errors: string[] = 
     companies,
     matches,
     errors,
+    scored: false,
     updatedAt: new Date().toISOString(),
   };
 }

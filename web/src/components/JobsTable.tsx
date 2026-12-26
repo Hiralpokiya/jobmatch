@@ -38,7 +38,13 @@ export function JobsTable({ matches, selectedId, onSelect }: Props) {
                   ))}
                 </div>
               </td>
-              <td className="muted">—</td>
+              <td>
+                {m.score !== undefined ? (
+                  <strong style={{ color: "var(--accent)" }}>{m.score.toFixed(2)}</strong>
+                ) : (
+                  <span className="muted">—</span>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>

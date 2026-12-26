@@ -8,3 +8,7 @@ node_modules/
 .DS_Store
 pytest-cache-files-*/
 dist/
+
+# personal data, never commit
+server/resume.txt
+server/.cache/

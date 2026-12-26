@@ -8,6 +8,7 @@ export interface Match {
   url: string;
   postedAt: string | null;
   reasons: string[];
+  score?: number;
 }
 
 export interface MatchesResponse {
@@ -15,5 +16,6 @@ export interface MatchesResponse {
   companies: number;
   matches: Match[];
   errors: string[];
+  scored: boolean;
   updatedAt: string;
 }
