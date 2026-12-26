@@ -57,3 +57,4 @@ npm run dev            # open http://localhost:5173
 Add companies in `server/companies.json` (`ats` is `greenhouse`, `lever` or `ashby`; `board` is the company's board name in its careers URL).
 
 `reference/python-prototype` is the first prototype in Python, kept for comparison.
+
