@@ -1,5 +1,6 @@
 // Right-hand panel for the selected job.
 import type { Match } from "../types";
+import { FitBadge } from "./FitBadge";
 
 const CHECKS = [
   "No senior or internship title",
@@ -20,6 +21,7 @@ export function JobDetail({ match }: { match: Match | null }) {
           {match.company} · {match.location || (match.remote ? "Remote" : "Location not listed")}
         </span>
         <h2>{match.title}</h2>
+        {match.fit && <div style={{ marginTop: 8 }}><FitBadge fit={match.fit} /></div>}
       </div>
 
       <div className="notice">

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { scoreJob } from "../api";
 import type { ScoreResult } from "../types";
+import { FitBadge } from "./FitBadge";
 
 export function ScoreJob() {
   const [title, setTitle] = useState("");
@@ -48,8 +49,11 @@ export function ScoreJob() {
         <div className={result.eligible ? "result ok" : "result blocked"}>
           <strong>
             {result.eligible ? "Eligible" : "Not a fit"}
-            {result.score !== null && ` · match ${result.score.toFixed(2)}`}
           </strong>
+          {result.fit && <FitBadge fit={result.fit} />}
+          {result.score !== null && !result.fit && (
+            <span>Click Run collector first to compare this job with today's matches.</span>
+          )}
           <div className="tags">
             {(result.reasons.length ? result.reasons : ["passes all rules"]).map((r) => (
               <span key={r} className="tag">{r}</span>

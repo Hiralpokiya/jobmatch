@@ -11,6 +11,7 @@ export interface PastedJob {
 
 export interface ScoreResult extends FilterResult {
   score: number | null; // null when no OpenAI key is set
+  fit?: "strong" | "good" | "possible" | null; // compared with today's matches
 }
 
 export async function scorePastedJob(job: PastedJob, resume: string, embed: EmbedFn | null): Promise<ScoreResult> {

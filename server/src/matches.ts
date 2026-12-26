@@ -16,6 +16,7 @@ export interface Match {
   postedAt: string | null;
   reasons: string[];
   score?: number;        // similarity to the resume (week 2), higher = better fit
+  fit?: "strong" | "good" | "possible"; // score shown as a label, relative to today's list
 }
 
 export interface MatchesResponse {

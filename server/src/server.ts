@@ -11,6 +11,7 @@ import { collect, type Company } from "./collect.js";
 import { buildMatches, type MatchesResponse } from "./matches.js";
 import { openAIEmbed } from "./embeddings.js";
 import { rankMatches } from "./rank.js";
+import { fitForScore } from "./fit.js";
 import { resumeToText, MIN_RESUME_CHARS } from "./resume.js";
 import { scorePastedJob, type PastedJob, type ScoreResult } from "./score.js";
 
@@ -147,7 +148,10 @@ export function createApp(load: Loader = liveLoader, score: Scorer = liveScorer,
       return;
     }
     try {
-      res.json(await score({ title: title.trim(), description, location: typeof location === "string" ? location : "" }));
+      const result = await score({ title: title.trim(), description, location: typeof location === "string" ? location : "" });
+      // Label the pasted job using today's matches (if they've been scored) as the yardstick.
+      const todaysScores = (cache?.data.matches ?? []).flatMap((m) => (m.score === undefined ? [] : [m.score]));
+      res.json({ ...result, fit: result.score === null ? null : fitForScore(result.score, todaysScores) });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }

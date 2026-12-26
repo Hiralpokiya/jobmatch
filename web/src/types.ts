@@ -1,3 +1,6 @@
+// How well a job matches the resume, compared with today's other matches.
+export type Fit = "strong" | "good" | "possible";
+
 // Same shape the Express server sends from GET /api/matches.
 export interface Match {
   id: string;
@@ -9,6 +12,7 @@ export interface Match {
   postedAt: string | null;
   reasons: string[];
   score?: number;
+  fit?: Fit;
 }
 
 export interface MatchesResponse {
@@ -26,6 +30,7 @@ export interface ScoreResult {
   reasons: string[];
   minYears: number | null;
   score: number | null;
+  fit?: Fit | null;
 }
 
 // GET /api/resume

@@ -1,5 +1,6 @@
 // The list of eligible jobs. Clicking a row tells the parent which job is selected.
 import type { Match } from "../types";
+import { FitBadge } from "./FitBadge";
 
 interface Props {
   matches: Match[];
@@ -14,9 +15,9 @@ export function JobsTable({ matches, selectedId, onSelect }: Props) {
         <thead>
           <tr>
             <th scope="col" style={{ width: "18%" }}>Company</th>
-            <th scope="col" style={{ width: "40%" }}>Role</th>
-            <th scope="col" style={{ width: "30%" }}>Why it's here</th>
-            <th scope="col" style={{ width: "12%" }}>Match</th>
+            <th scope="col" style={{ width: "36%" }}>Role</th>
+            <th scope="col" style={{ width: "28%" }}>Why it's here</th>
+            <th scope="col" style={{ width: "18%" }}>Match</th>
           </tr>
         </thead>
         <tbody>
@@ -39,11 +40,7 @@ export function JobsTable({ matches, selectedId, onSelect }: Props) {
                 </div>
               </td>
               <td>
-                {m.score !== undefined ? (
-                  <strong style={{ color: "var(--accent)" }}>{m.score.toFixed(2)}</strong>
-                ) : (
-                  <span className="muted">—</span>
-                )}
+                <FitBadge fit={m.fit} />
               </td>
             </tr>
           ))}

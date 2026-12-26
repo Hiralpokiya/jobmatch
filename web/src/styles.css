@@ -113,3 +113,12 @@ button { font: inherit; cursor: pointer; }
 .tabs button { min-height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid #d6d6d0; background: var(--surface); color: var(--ink); font-size: 14px; }
 .tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 .upload-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+/* Match labels */
+.fit { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.fit-dots { display: inline-flex; gap: 3px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: 0.25; }
+.dot.on { opacity: 1; }
+.fit-strong { background: var(--ok-soft); color: var(--ok-ink); }
+.fit-good { background: var(--accent-soft); color: var(--accent-ink); }
+.fit-possible { background: #f0f0ec; color: #3f4249; }

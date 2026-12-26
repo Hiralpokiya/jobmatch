@@ -25,5 +25,6 @@ describe("rankMatches", () => {
     expect(ranked.map((m) => m.id)).toEqual(["a", "b"]);
     expect(ranked[0].score).toBeGreaterThan(0.9);
     expect(ranked[1].score).toBeCloseTo(0);
+    expect(ranked.map((m) => m.fit)).toEqual(["strong", "good"]);
   });
 });
