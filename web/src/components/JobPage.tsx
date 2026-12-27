@@ -19,9 +19,10 @@ interface Props {
   match: Match;
   onBack: () => void;
   onApply: (match: Match) => void;
+  message?: string | null; // e.g. "Your browser blocked the new tab…"
 }
 
-export function JobPage({ match, onBack, onApply }: Props) {
+export function JobPage({ match, onBack, onApply, message }: Props) {
   const [tab, setTab] = useState<Tab>("description");
   const [job, setJob] = useState<JobFull | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +61,8 @@ export function JobPage({ match, onBack, onApply }: Props) {
           </ul>
         </div>
       </header>
+
+      {message && <div className="result ok" role="status">{message}</div>}
 
       <div className="jp-grid">
         <main className="jp-main">

@@ -82,7 +82,13 @@ export default function App() {
 
   function startApply(match: Match) {
     setApplyFor(null);
-    window.open(match.url, "_blank", "noreferrer");
+    // Open the posting in a new tab. If the browser blocked it, say so instead of silently doing nothing.
+    const tab = window.open(match.url, "_blank");
+    if (!tab) {
+      setApplyMsg(`Your browser blocked the new tab. Allow pop-ups for this site, or open the posting here: ${match.url}`);
+      return;
+    }
+    tab.opener = null; // the job site can't control this page
     setApplyMsg(null);
     setApplyJob({ match, step: "opened" });
   }
@@ -201,7 +207,7 @@ export default function App() {
             <ApplicationsBoard />
           </>
         ) : openJobId && openMatch ? (
-          <JobPage match={openMatch} onBack={() => openJob(null)} onApply={setApplyFor} />
+          <JobPage match={openMatch} onBack={() => openJob(null)} onApply={setApplyFor} message={applyMsg} />
         ) : openJobId && data ? (
           <div className="state">
             This job isn't in today's list with your current filters. <button type="button" className="chip-reset" onClick={() => openJob(null)}>Back to matches</button>

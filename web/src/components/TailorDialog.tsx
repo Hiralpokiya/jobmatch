@@ -82,8 +82,11 @@ export function TailorDialog({ match, onClose, onContinue }: Props) {
     }
   }
 
-  async function saveAndContinue() {
-    if (await save()) onContinue?.();
+  // Open the posting right away, in the same click: browsers block new tabs opened after waiting
+  // (even for a quick save). The save finishes in the background.
+  function saveAndContinue() {
+    void save();
+    onContinue?.();
   }
 
   async function copy() {
