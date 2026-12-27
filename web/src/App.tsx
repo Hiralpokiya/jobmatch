@@ -22,6 +22,47 @@ const jobIdFromUrl = () => {
   return m ? decodeURIComponent(m[1]) : null;
 };
 
+// How the job list is ordered.
+//   fit         = best fit first (the order the server sends)
+//   strongNew   = Strong matches first, then Good, then Possible; newest first inside each group
+//   newest      = newest first, whatever the match
+// Jobs without a date go last; ties keep their best-fit order (sort is stable).
+type Sort = "fit" | "strongNew" | "newest";
+const FIT_RANK = { strong: 0, good: 1, possible: 2 } as const;
+
+function sortJobs(matches: Match[], sort: Sort): Match[] {
+  if (sort === "fit") return matches;
+  const time = (m: Match) => (m.postedAt ? new Date(m.postedAt).getTime() : -Infinity);
+  const rank = (m: Match) => (m.fit ? FIT_RANK[m.fit] : 3);
+  return [...matches].sort((a, b) => (sort === "strongNew" ? rank(a) - rank(b) : 0) || time(b) - time(a));
+}
+
+// Shows at most 3 jobs per company; the rest fold into a "+N more from X" row after that company's 3rd job.
+const PER_COMPANY = 3;
+type ListItem = { kind: "job"; match: Match } | { kind: "more"; company: string; hidden: number };
+
+function capPerCompany(matches: Match[], expanded: Set<string>): ListItem[] {
+  const shown = new Map<string, number>();
+  const hidden = new Map<string, number>();
+  const items: ListItem[] = [];
+  for (const m of matches) {
+    const n = shown.get(m.company) ?? 0;
+    if (n < PER_COMPANY || expanded.has(m.company)) {
+      items.push({ kind: "job", match: m });
+      shown.set(m.company, n + 1);
+    } else {
+      hidden.set(m.company, (hidden.get(m.company) ?? 0) + 1);
+    }
+  }
+  // put each "more" row right after that company's last visible job
+  for (const [company, count] of hidden) {
+    let at = -1;
+    items.forEach((it, i) => { if (it.kind === "job" && it.match.company === company) at = i; });
+    items.splice(at + 1, 0, { kind: "more", company, hidden: count });
+  }
+  return items;
+}
+
 export default function App() {
   const [data, setData] = useState<MatchesResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +73,8 @@ export default function App() {
   const [page, setPage] = useState<Page>(() => (window.location.pathname === "/profile" ? "profile" : "matches"));
   const [view, setView] = useState<FunnelView>("shortlist"); // which funnel card's jobs to show
   const [filters, setFilters] = useState<FilterOptions>(DEFAULT_FILTERS); // level dropdown + pills
+  const [sort, setSort] = useState<Sort>("strongNew");
+  const [expanded, setExpanded] = useState<Set<string>>(new Set()); // companies showing all their jobs
 
   // Apply flow: "opened" = you clicked Apply and went to the posting; "asking" = the pop-up is showing.
   const [applyJob, setApplyJob] = useState<{ match: Match; step: "opened" | "asking" } | null>(null);
@@ -180,11 +223,36 @@ export default function App() {
               <>
                 <MatchTools onManageResumes={() => setPage("resumes")} />
                 {applyMsg && <div className="result ok" role="status">{applyMsg}</div>}
-                <p className="muted list-count">{data.matches.length.toLocaleString()} jobs · best fit first</p>
+                <div className="list-bar">
+                  <p className="muted list-count">{data.matches.length.toLocaleString()} jobs</p>
+                  <div className="segmented" role="radiogroup" aria-label="Sort jobs">
+                    {([["strongNew", "Strong & newest"], ["fit", "Best fit"], ["newest", "Newest"]] as const).map(([key, label]) => (
+                      <button key={key} type="button" role="radio" aria-checked={sort === key} className={sort === key ? "on" : ""} onClick={() => setSort(key)}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="job-list">
-                  {data.matches.map((m) => (
-                    <JobCard key={m.id} match={m} onOpen={openJob} onApply={setApplyFor} onSave={saveJob} />
-                  ))}
+                  {capPerCompany(sortJobs(data.matches, sort), expanded).map((item) =>
+                    item.kind === "job" ? (
+                      <JobCard key={item.match.id} match={item.match} onOpen={openJob} onApply={setApplyFor} onSave={saveJob} />
+                    ) : (
+                      <button
+                        key={`more-${item.company}`}
+                        type="button"
+                        className="more-row"
+                        onClick={() => setExpanded((e) => new Set(e).add(item.company))}
+                      >
+                        + {item.hidden} more {item.hidden === 1 ? "job" : "jobs"} from {item.company}
+                      </button>
+                    ),
+                  )}
+                  {expanded.size > 0 && (
+                    <button type="button" className="chip-reset more-reset" onClick={() => setExpanded(new Set())}>
+                      Show 3 per company again
+                    </button>
+                  )}
                   {data.matches.length === 0 && <div className="state">No jobs match these filters. Try another level or country.</div>}
                 </div>
               </>
