@@ -11,7 +11,7 @@ a { color: inherit; }
 .top { display: flex; gap: 10px; align-items: center; }
 .top div { display: flex; flex-direction: column; min-width: 0; }
 .top .muted { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mark { flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; }
+.mark { flex: none; width: 34px; height: 34px; border-radius: 9px; }
 .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 .job { display: flex; gap: 12px; align-items: flex-start; }
 .logo { flex: none; width: 44px; height: 44px; border-radius: 10px; background: #9aa0a6; color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 20px; }
