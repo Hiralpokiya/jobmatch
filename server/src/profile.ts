@@ -11,6 +11,9 @@ export const PROFILE_FIELDS = [
   "authorizedToWork",   // "Yes" / "No"
   "needsSponsorship",   // "Yes" / "No"
   "howHeard",           // e.g. "Company website"
+  "yearsExperience",    // e.g. "1.5"
+  "veteranStatus",      // "No" / "Yes" / "Decline": only filled if you choose one
+  "disabilityStatus",   // "No" / "Yes" / "Decline": only filled if you choose one
 ] as const;
 export type ProfileField = (typeof PROFILE_FIELDS)[number];
 export type Profile = Partial<Record<ProfileField, string>>;

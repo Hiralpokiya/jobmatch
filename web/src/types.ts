@@ -18,6 +18,8 @@ export interface Match {
   minYears: number | null;
   role: string;
   score?: number;
+  similarity?: number;
+  skills?: { matched: number; total: number; missing: string[] }; // the job's known tools vs your resume
   fit?: Fit;
 }
 
@@ -85,6 +87,7 @@ export interface ResumeSummary {
   filename: string | null;
   characters: number;
   isActive: boolean;       // jobs are scored against the active one
+  forJob: string | null;   // the job a tailored version was made for
   updatedAt: string;
 }
 
@@ -142,6 +145,12 @@ export interface KeywordReport {
   matched: string[];
   missing: string[];
   coverage: number; // 0..1
+  jobTitle?: string;
+  minYears?: number | null; // years the posting asks for
+}
+export interface ConfirmedSkill {
+  skill: string;
+  note?: string;
 }
 export interface TailorResult {
   text: string;
@@ -178,6 +187,7 @@ export type Profile = Partial<Record<
   | "linkedin" | "github" | "portfolio"
   | "school" | "degree" | "major" | "gradDate"
   | "currentCompany" | "currentTitle"
-  | "authorizedToWork" | "needsSponsorship" | "howHeard",
+  | "authorizedToWork" | "needsSponsorship" | "howHeard"
+  | "yearsExperience" | "veteranStatus" | "disabilityStatus",
   string
 >>;

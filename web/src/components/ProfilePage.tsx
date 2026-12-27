@@ -38,6 +38,7 @@ const SECTIONS: { title: string; fields: { key: Key; label: string; type?: strin
     fields: [
       { key: "currentCompany", label: "Current company" },
       { key: "currentTitle", label: "Current title" },
+      { key: "yearsExperience", label: "Years of work experience", placeholder: "e.g. 1.5" },
     ],
   },
 ];
@@ -152,19 +153,49 @@ export function ProfilePage() {
         </div>
         <p className="muted assist-note">
           Answer these truthfully. Forms ask them in different ways, so the extension only fills them when it's sure; check them before you submit.
-          Gender, race, veteran and disability questions are never filled for you.
+          Self-identification questions are handled in their own section below.
         </p>
       </fieldset>
 
       <fieldset className="profile-card">
-        <legend>Install the extension</legend>
+        <legend>Voluntary self-identification</legend>
+        <p className="muted assist-note">
+          Optional. US employers ask these for equal-opportunity reporting, and answering never affects hiring decisions by law.
+          Pick an answer only if you want the extension to fill it; "Leave for me" means it always skips the question.
+          Stored only in your local JobMatch database.
+        </p>
+        <div className="profile-grid">
+          <label className="field">
+            <span>Veteran status</span>
+            <select className="select" value={profile.veteranStatus ?? ""} onChange={(e) => set("veteranStatus", e.target.value)}>
+              <option value="">Leave for me</option>
+              <option value="No">I am not a protected veteran</option>
+              <option value="Yes">I identify as a protected veteran</option>
+              <option value="Decline">I don't wish to answer</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>Disability status</span>
+            <select className="select" value={profile.disabilityStatus ?? ""} onChange={(e) => set("disabilityStatus", e.target.value)}>
+              <option value="">Leave for me</option>
+              <option value="No">No, I don't have a disability</option>
+              <option value="Yes">Yes, I have a disability</option>
+              <option value="Decline">I don't wish to answer</option>
+            </select>
+          </label>
+        </div>
+        <p className="muted assist-note">Gender and race/ethnicity questions are always left for you.</p>
+      </fieldset>
+
+      {/* Only needed once; folded away so it doesn't take space after you've installed it. */}
+      <details className="profile-help">
+        <summary>Haven't installed the autofill extension yet?</summary>
         <ol className="profile-steps">
-          <li>In Chrome, open <code>chrome://extensions</code> and turn on <b>Developer mode</b> (top right).</li>
+          <li>In Chrome, open <code>chrome://extensions</code> and turn on <b>Developer mode</b>.</li>
           <li>Click <b>Load unpacked</b> and choose the <code>jobmatch/extension</code> folder.</li>
           <li>Pin <b>JobMatch Autofill</b> from the puzzle-piece menu.</li>
-          <li>On a job application, click the extension, then <b>Autofill this page</b>. Keep the JobMatch server running.</li>
         </ol>
-      </fieldset>
+      </details>
     </form>
   );
 }

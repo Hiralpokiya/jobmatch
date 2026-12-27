@@ -56,6 +56,12 @@ export function JobCard({ match: m, onOpen, onApply, onSave }: Props) {
       <aside className={`job-fit fit-panel-${m.fit ?? "none"}`} aria-label="How well it fits">
         {m.fit ? <FitBadge fit={m.fit} /> : <span className="muted">Not scored</span>}
         <strong>{m.fit ? FIT_TEXT[m.fit] : "Add a resume to score"}</strong>
+        {m.skills && m.skills.total > 0 && (
+          <span className="fit-skills" title={m.skills.missing.length ? `Not on your resume: ${m.skills.missing.join(", ")}` : "You have every tool it names"}>
+            <b>{m.skills.matched} of {m.skills.total}</b> job skills on your resume
+            {m.skills.missing.length > 0 && <span className="muted"> · missing {m.skills.missing.slice(0, 3).join(", ")}{m.skills.missing.length > 3 ? "…" : ""}</span>}
+          </span>
+        )}
         {highlights.length > 0 && (
           <ul>{highlights.map((h) => <li key={h}>✓ {h}</li>)}</ul>
         )}

@@ -1,4 +1,4 @@
-import type { Application, Connection, JobFull, Profile, FilterOptions, JobsPage, KeywordReport, TailorResult, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status } from "./types";
+import type { Application, ConfirmedSkill, Connection, JobFull, Profile, FilterOptions, JobsPage, KeywordReport, TailorResult, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status } from "./types";
 
 // Calls our Express API. "/api/..." is forwarded to port 4000 by Vite (see vite.config.ts).
 // Your filter choices as URL params: ?levels=entry,mid&countries=United States&posted=168 ...
@@ -148,15 +148,22 @@ export async function fetchKeywords(jobId: string): Promise<KeywordReport> {
   return json(await fetch(`${jobPath(jobId)}/keywords`));
 }
 
-export async function tailorJob(jobId: string): Promise<TailorResult> {
-  return json(await fetch(`${jobPath(jobId)}/tailor`, { method: "POST" }));
+// confirmed = missing keywords you ticked as "I've used this" (only these may be added).
+export async function tailorJob(jobId: string, confirmed: ConfirmedSkill[] = []): Promise<TailorResult> {
+  const res = await fetch(`${jobPath(jobId)}/tailor`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ confirmed }),
+  });
+  return json(res);
 }
 
-export async function saveResumeText(name: string, content: string): Promise<Resume> {
+// forJob links a tailored version to its job, so the extension attaches it on that job's application.
+export async function saveResumeText(name: string, content: string, forJob?: string): Promise<Resume> {
   const res = await fetch("/api/resumes/text", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, content }),
+    body: JSON.stringify({ name, content, forJob }),
   });
   return json(res);
 }

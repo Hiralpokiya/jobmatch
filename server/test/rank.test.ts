@@ -24,8 +24,26 @@ describe("rankMatches", () => {
       fakeEmbed,
     );
     expect(ranked.map((m) => m.id)).toEqual(["a", "b"]);
-    expect(ranked[0].score).toBeGreaterThan(0.9);
-    expect(ranked[1].score).toBeCloseTo(0);
+    expect(ranked[0].similarity).toBeGreaterThan(0.9);
+    expect(ranked[1].similarity).toBeCloseTo(0);
     expect(ranked.map((m) => m.fit)).toEqual(["strong", "good"]);
+  });
+});
+
+describe("rankMatches with skills", () => {
+  it("a job that reads like you but needs tools you don't have can't be Strong", async () => {
+    const resume = "Full-stack engineer: TypeScript, React, Node.js, PostgreSQL";
+    const ids = ["ruby", "ts1", "ts2", "ts3", "ts4", "ts5", "ts6", "ts7"];
+    const texts = new Map(ids.map((id) => [id, id === "ruby"
+      ? "Full-stack engineer: Ruby, React Native, Kotlin, Swift, PostgreSQL"
+      : "Full-stack engineer: TypeScript, React, Node.js, PostgreSQL"]));
+    // The Ruby job gets the HIGHEST text similarity on purpose.
+    const embed = async (t: string[]) => t.map((x, i) => (i === 0 ? [1, 0] : x.includes("Ruby") ? [1, 0] : [0.8, 0.6]));
+    const ranked = await rankMatches(ids.map(match), texts, resume, embed);
+    const ruby = ranked.find((m) => m.id === "ruby")!;
+    expect(ruby.skills).toMatchObject({ matched: 1, total: 5 });
+    expect([...ruby.skills!.missing].sort()).toEqual(["Kotlin", "React Native", "Ruby", "Swift"]);
+    expect(ruby.fit).not.toBe("strong");
+    expect(ranked[0].id).not.toBe("ruby");
   });
 });

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>JobMatch</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+  <header class="top">
+    <span class="mark" aria-hidden="true">J</span>
+    <div>
+      <strong>JobMatch</strong>
+      <span id="who" class="muted">Loading…</span>
+    </div>
+  </header>
+
+  <div id="error" class="error" hidden></div>
+
+  <!-- The job on this page -->
+  <section class="card" aria-labelledby="job-title">
+    <div class="job">
+      <span id="logo" class="logo" aria-hidden="true">?</span>
+      <div class="job-text">
+        <span id="job-company" class="muted">Looking at this page…</span>
+        <h1 id="job-title">&nbsp;</h1>
+      </div>
+      <span id="fit" class="fit" hidden></span>
+    </div>
+    <p id="job-note" class="muted small" hidden></p>
+
+    <a id="people" class="row" href="#" target="_blank" rel="noreferrer" hidden>
+      <span>People you know here</span>
+      <span class="chips" id="people-chips"></span>
+      <span aria-hidden="true">›</span>
+    </a>
+  </section>
+
+  <!-- Autofill -->
+  <section class="autofill">
+    <button id="fill" class="primary" type="button" disabled>Autofill</button>
+    <label class="toggle">
+      <input id="ai-on" type="checkbox" checked />
+      <span>Also answer open questions with AI (from your resume)</span>
+    </label>
+    <p class="muted small center">Nothing is submitted. Review the form, then submit it yourself.</p>
+  </section>
+
+  <section id="result" hidden>
+    <div id="filled-box" class="box ok" hidden><b id="filled-title"></b><ul id="filled"></ul></div>
+    <div id="needs-box" class="box warn" hidden><b>Needs you</b><ul id="needs"></ul></div>
+    <div id="personal-box" class="box" hidden><b>Left for you (personal, voluntary)</b><ul id="personal"></ul></div>
+  </section>
+
+  <!-- What the AI wrote, so you can check it on the form -->
+  <section id="ai" class="card" hidden>
+    <b id="ai-title"></b>
+    <ul id="ai-list" class="ai-list"></ul>
+  </section>
+
+  <!-- Your info -->
+  <section class="card list">
+    <a class="row" href="http://localhost:5173/profile" target="_blank" rel="noreferrer">
+      <span>Your autofill information</span><span id="profile-dot" class="dot" hidden></span><span aria-hidden="true">›</span>
+    </a>
+    <div class="row-block">
+      <span class="label">Resume to attach</span>
+      <span id="resume-name" class="muted">Loading…</span>
+      <span id="resume-why" class="muted small"></span>
+      <a id="tailor" class="secondary" href="http://localhost:5173/" target="_blank" rel="noreferrer">Tailor resume for this job</a>
+    </div>
+  </section>
+
+  <footer>
+    <a href="http://localhost:5173/" target="_blank" rel="noreferrer">Open JobMatch</a>
+    <button id="refresh" type="button" class="link">Refresh</button>
+  </footer>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>

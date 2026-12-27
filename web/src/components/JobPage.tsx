@@ -98,7 +98,7 @@ export function JobPage({ match, onBack, onApply }: Props) {
               <>
                 <FitBadge fit={match.fit} />
                 <strong>{FIT_TEXT[match.fit]}</strong>
-                <span className="muted">Compared with today's other matches</span>
+                <span className="muted">Based on how closely the job reads like your resume (60%) and how many of its tools you have (40%), compared with today's other matches.</span>
               </>
             ) : (
               <span className="muted">Add a resume to see how well this fits.</span>

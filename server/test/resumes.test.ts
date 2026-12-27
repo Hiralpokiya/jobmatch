@@ -19,8 +19,8 @@ function memoryResumes(): ResumeStore {
     async get(id) {
       return rows.find((r) => r.id === id) ?? null;
     },
-    async create(name, filename, content) {
-      const r: Resume = { id: nextId++, name, filename, content, characters: content.length, isActive: !rows.some((x) => x.isActive), updatedAt: now() };
+    async create(name, filename, content, forJob = null) {
+      const r: Resume = { id: nextId++, name, filename, content, characters: content.length, isActive: !rows.some((x) => x.isActive), forJob, updatedAt: now() };
       rows.push(r);
       return r;
     },
@@ -29,6 +29,12 @@ function memoryResumes(): ResumeStore {
       if (!r) return null;
       Object.assign(r, { name, content, characters: content.length, updatedAt: now() });
       return r;
+    },
+    async forJob(jobId) {
+      const r = [...rows].reverse().find((x) => x.forJob === jobId);
+      if (!r) return null;
+      const { content: _c, ...summary } = r;
+      return summary;
     },
     async remove(id) {
       const i = rows.findIndex((x) => x.id === id);
@@ -126,5 +132,26 @@ describe("resumes API", () => {
     const { app } = await setup();
     expect((await call(app, "GET", "/api/resumes/9")).status).toBe(404);
     expect((await call(app, "POST", "/api/resumes/abc/activate")).status).toBe(400);
+  });
+});
+
+describe("tailored versions and PDFs", () => {
+  it("saves a version for a job and serves any resume as a PDF", async () => {
+    const { app } = await setup();
+    await upload(app, "Full-stack", RESUME_A);
+    const saved = await call(app, "POST", "/api/resumes/text", { name: "Stripe - SWE", content: RESUME_A, forJob: "greenhouse:42" });
+    expect(saved.body).toMatchObject({ id: 2, forJob: "greenhouse:42", isActive: false });
+
+    const server = app.listen(0);
+    const { port } = server.address() as { port: number };
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/resumes/2/pdf`);
+      expect(res.headers.get("content-type")).toBe("application/pdf");
+      expect(res.headers.get("x-filename")).toBe("Fullstack_Engineer_React_Resume.pdf"); // first words of line 1
+      const bytes = Buffer.from(await res.arrayBuffer());
+      expect(bytes.subarray(0, 4).toString()).toBe("%PDF");
+    } finally {
+      server.close();
+    }
   });
 });

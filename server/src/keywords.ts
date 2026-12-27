@@ -90,6 +90,15 @@ const SKILLS: [string, RegExp][] = [
   ["Agile", /\bagile\b|\bscrum\b/i],
   ["System design", /\bsystem design\b|\bdistributed systems?\b/i],
   ["Data structures & algorithms", /\bdata structures\b|\balgorithms\b/i],
+  ["Object-oriented design", /\bobject[- ]oriented\b|\bOOP\b|\bOOD\b/i],
+  ["Design patterns", /\bdesign patterns?\b/i],
+  ["UML", /\bUML\b|unified modeling language/i],
+  ["Accessibility", /\baccessibility\b|\bWCAG\b|\ba11y\b/i],
+  ["Responsive design", /\bresponsive (design|web|ui|layouts?)\b/i],
+  ["Figma", /\bfigma\b/i],
+  ["Performance optimization", /\bperformance (optimi[sz]ation|tuning)\b/i],
+  ["Caching", /\bcach(e|ing)\b/i],
+  ["Security", /\bsecure coding\b|\bapplication security\b|\bOWASP\b/i],
 ];
 
 export function extractSkills(text: string): string[] {

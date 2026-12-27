@@ -2,13 +2,15 @@
 //   GET    /api/resumes               -> list (name, filename, size, active)
 //   GET    /api/resumes/:id           -> one resume with its full text
 //   POST   /api/resumes               -> upload a PDF/.txt (raw body, headers X-Filename + X-Resume-Name)
-//   POST   /api/resumes/text          -> save text as a new resume { name, content } (e.g. a tailored version)
+//   POST   /api/resumes/text          -> save text as a new resume { name, content, forJob? } (e.g. a tailored version)
+//   GET    /api/resumes/:id/pdf       -> the resume as a PDF file (for downloading or attaching to applications)
 //   PUT    /api/resumes/:id           -> save edits { name, content }
 //   POST   /api/resumes/:id/activate  -> score jobs against this resume
 //   DELETE /api/resumes/:id
 import express, { Router, type Response } from "express";
 import { resumeToText, MIN_RESUME_CHARS } from "./resume.js";
 import type { Resume, ResumeStore } from "./resumes.js";
+import { resumePdf } from "./pdf.js";
 
 const MAX_CHARS = 50_000;
 
@@ -88,7 +90,7 @@ export function resumesRouter(store: ResumeStore, onActiveChange: OnActiveChange
   });
 
   router.post("/text", async (req, res) => {
-    const { name, content } = req.body ?? {};
+    const { name, content, forJob } = req.body ?? {};
     if (typeof name !== "string" || !name.trim() || typeof content !== "string") {
       res.status(400).json({ error: "name and content are required" });
       return;
@@ -98,9 +100,30 @@ export function resumesRouter(store: ResumeStore, onActiveChange: OnActiveChange
       return;
     }
     try {
-      const created = await store.create(name.trim().slice(0, 80), null, content.trim());
+      const job = typeof forJob === "string" && forJob.trim() ? forJob.trim().slice(0, 200) : null;
+      const created = await store.create(name.trim().slice(0, 80), null, content.trim(), job);
       if (created.isActive) await onActiveChange(created);
       res.status(201).json(created);
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  router.get("/:id/pdf", async (req, res) => {
+    const id = parseId(req.params.id, res);
+    if (id === null) return;
+    try {
+      const resume = await store.get(id);
+      if (!resume) return void res.status(404).json({ error: "not found" });
+      // File name from the name on the resume: "HIRAL POKIYA" -> "Hiral_Pokiya_Resume.pdf"
+      const person = (resume.content.split("\n")[0] ?? "").trim().toLowerCase().replace(/[^a-z ]/g, "").split(/\s+/).filter(Boolean)
+        .slice(0, 3).map((w) => w[0].toUpperCase() + w.slice(1)).join("_"); // a name is 2-3 words
+      const filename = `${person || "Resume"}_Resume.pdf`;
+      const pdf = await resumePdf(resume.content, resume.name);
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `inline; filename="${filename}"`);
+      res.setHeader("X-Filename", filename);
+      res.send(pdf);
     } catch (err) {
       fail(res, err);
     }

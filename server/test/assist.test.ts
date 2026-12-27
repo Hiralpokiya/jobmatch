@@ -51,7 +51,7 @@ async function call(app: ReturnType<typeof createApp>, method: string, path: str
 describe("resume match + tailoring routes", () => {
   it("keywords: matched and missing skills for a job", async () => {
     const res = await call(await setup(), "GET", `/api/jobs/${encodeURIComponent("greenhouse:42")}/keywords`);
-    expect(res.body).toEqual({ matched: ["TypeScript", "PostgreSQL"], missing: ["React"], coverage: 0.67 });
+    expect(res.body).toEqual({ matched: ["TypeScript", "PostgreSQL"], missing: ["React"], coverage: 0.67, jobTitle: "Software Engineer", minYears: null });
   });
 
   it("returns one job with its description", async () => {
@@ -67,6 +67,25 @@ describe("resume match + tailoring routes", () => {
     const res = await call(await setup(), "POST", `/api/jobs/${encodeURIComponent("greenhouse:42")}/tailor`);
     expect(res.status).toBe(200);
     expect(res.body.flags).toEqual(['Skill "React" isn\'t in your resume']);
+  });
+
+  it("tailor: a skill you confirmed isn't flagged; one you didn't confirm can't be sneaked in", async () => {
+    const app = await setup();
+    const post = async (confirmed: unknown) => {
+      const server = app.listen(0);
+      const { port } = server.address() as { port: number };
+      try {
+        const r = await fetch(`http://127.0.0.1:${port}/api/jobs/${encodeURIComponent("greenhouse:42")}/tailor`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirmed }),
+        });
+        return r.json();
+      } finally {
+        server.close();
+      }
+    };
+    expect((await post([{ skill: "React", note: "class project" }])).flags).toEqual([]);
+    // "Kubernetes" isn't in this job's missing list, so it's ignored and React stays flagged
+    expect((await post([{ skill: "Kubernetes" }])).flags).toEqual(['Skill "React" isn\'t in your resume']);
   });
 
   it("tailor without an OpenAI key explains what to do", async () => {

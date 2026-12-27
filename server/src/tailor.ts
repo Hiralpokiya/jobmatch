@@ -22,12 +22,30 @@ const SYSTEM = `You tailor resumes for a specific job. Hard rules:
 - Bullets start with "• ". Plain text only, no markdown.
 Return only the resume text.`;
 
-export async function tailorResume(resume: string, job: { title: string; company: string; description: string }, chat: ChatFn): Promise<TailorResult> {
-  const user = `JOB: ${job.title} at ${job.company}\n\nJOB DESCRIPTION:\n${job.description.slice(0, 6000)}\n\nORIGINAL RESUME:\n${resume}`;
+// Skills you confirmed you've really used (ticked in step 2), with an optional note on how.
+export interface ConfirmedSkill {
+  skill: string;
+  note?: string;
+}
+
+export async function tailorResume(
+  resume: string,
+  job: { title: string; company: string; description: string },
+  chat: ChatFn,
+  confirmed: ConfirmedSkill[] = [],
+): Promise<TailorResult> {
+  const confirmedText = confirmed.length
+    ? `\n\nSKILLS THE CANDIDATE CONFIRMED THEY HAVE USED (not yet on the resume):\n${confirmed
+        .map((c) => `- ${c.skill}${c.note ? `: ${c.note}` : ""}`)
+        .join("\n")}\nAdd these to the skills section. If a note says how a skill was used, you may mention it in ONE relevant bullet using only the note's facts.`
+    : "";
+  const user = `JOB: ${job.title} at ${job.company}\n\nJOB DESCRIPTION:\n${job.description.slice(0, 6000)}\n\nORIGINAL RESUME:\n${resume}${confirmedText}`;
   const text = (await chat(SYSTEM, user)).replace(/^```\w*\n?|```$/g, "").trim();
+  // What you confirmed counts as "yours" when checking for new claims.
+  const yours = `${resume}\n${confirmed.map((c) => `${c.skill} ${c.note ?? ""}`).join("\n")}`;
   return {
     text,
-    flags: findNewClaims(resume, text),
+    flags: findNewClaims(yours, text),
     report: keywordReport(resume, job.description),
     reportAfter: keywordReport(text, job.description),
   };
@@ -63,11 +81,21 @@ export function findNewClaims(original: string, tailored: string): string[] {
 export function openAIChat(apiKey: string, fetchFn: typeof fetch = fetch): ChatFn {
   const model = process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini";
   return async (system, user) => {
-    const res = await fetchFn("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model, temperature: 0.2, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
-    });
+    let res: Response;
+    try {
+      res = await fetchFn("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({ model, temperature: 0.2, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
+        signal: AbortSignal.timeout(90_000), // don't hang forever
+      });
+    } catch (err) {
+      // Node says only "fetch failed"; the real reason (no internet, DNS, timeout) is in err.cause.
+      const cause = (err as { cause?: { code?: string; message?: string } }).cause;
+      const why = (err as Error).name === "TimeoutError" ? "it took longer than 90 seconds" : cause?.code ?? cause?.message ?? (err as Error).message;
+      console.error("OpenAI request failed:", err);
+      throw new Error(`Couldn't reach OpenAI (${why}). Check your internet connection, then try again.`);
+    }
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(`OpenAI ${res.status}: ${body?.error?.message ?? "request failed"}`);
     const text = body?.choices?.[0]?.message?.content;

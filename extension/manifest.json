@@ -1,9 +1,12 @@
 {
   "manifest_version": 3,
   "name": "JobMatch Autofill",
-  "version": "0.1.0",
-  "description": "Fills job application forms with your JobMatch profile. You review and submit.",
-  "action": { "default_popup": "popup.html", "default_title": "JobMatch Autofill" },
-  "permissions": ["activeTab", "scripting"],
-  "host_permissions": ["http://127.0.0.1:4000/*"]
+  "version": "0.2.0",
+  "description": "Side panel for job applications: your match, people you know, and form autofill from your JobMatch profile. You review and submit.",
+  "action": { "default_title": "Open JobMatch" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["sidePanel", "scripting", "tabs"],
+  "host_permissions": ["http://127.0.0.1:4000/*"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"]
 }

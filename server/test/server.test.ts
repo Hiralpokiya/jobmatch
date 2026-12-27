@@ -75,3 +75,17 @@ describe("filter pills on the API", () => {
     expect(all.body.filters).toMatchObject({ off: ["clearance", "sponsorship"] });
   });
 });
+
+describe("GET /api/jobs-by-url", () => {
+  it("finds a job from its apply-page address, and says when it's unknown", async () => {
+    const posting = { ...job("Software Engineer I"), source: "lever" as const, externalId: "abc", url: "https://jobs.lever.co/acme/abc" };
+    const app = createApp(async () => buildMatches([posting], 1), undefined, undefined, undefined, undefined, {
+      lookupUrl: async (u) => (u.includes("/acme/abc") ? posting : null),
+    });
+    await get(app, "/api/matches"); // fills the cache so the match label is known
+    const found = await get(app, `/api/jobs-by-url?url=${encodeURIComponent("https://jobs.lever.co/acme/abc/apply")}`);
+    expect(found.body).toMatchObject({ found: true, onList: true, job: { id: "lever:abc", company: "Acme" } });
+    const unknown = await get(app, `/api/jobs-by-url?url=${encodeURIComponent("https://jobs.lever.co/other/xyz")}`);
+    expect(unknown.body).toEqual({ found: false, board: "other" });
+  });
+});

@@ -2,14 +2,17 @@
 //   GET  /api/jobs/:id           -> one job with its full description (for the job page)
 //   GET  /api/jobs/:id/keywords  -> which of the job's skills are on your resume
 //   POST /api/jobs/:id/tailor    -> tailored resume text + flags to double-check
+//   POST /api/answers            -> AI drafts for open questions { questions, jobId?, company?, title? }
 //   GET  /api/connections        -> how many LinkedIn connections are imported
 //   POST /api/connections        -> import LinkedIn's Connections.csv (replaces the old list)
 //   GET  /api/referrals?company= -> your connections at that company
 import express, { Router } from "express";
 import { readFile } from "node:fs/promises";
 import { keywordReport } from "./keywords.js";
+import { minYearsRequired } from "./filters.js";
 import { tailorResume, type ChatFn } from "./tailor.js";
 import { parseConnectionsCsv, type ConnectionStore } from "./connections.js";
+import { draftAnswers } from "./answers.js";
 import type { Job } from "./models.js";
 
 export type JobLookup = (id: string) => Promise<Job | null>;
@@ -49,7 +52,11 @@ export function assistRouter({ lookupJob, chat, connections, resumeFile }: Assis
     try {
       const r = await jobAndResume(req.params.id);
       if (!r.ok) return void res.status(r.status).json({ error: r.error });
-      res.json(keywordReport(r.resume, `${r.job.title}\n${r.job.description}`));
+      res.json({
+        ...keywordReport(r.resume, `${r.job.title}\n${r.job.description}`),
+        jobTitle: r.job.title,
+        minYears: minYearsRequired(r.job.description), // years the posting asks for, if it says
+      });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
@@ -61,9 +68,39 @@ export function assistRouter({ lookupJob, chat, connections, resumeFile }: Assis
     try {
       const r = await jobAndResume(req.params.id);
       if (!r.ok) return void res.status(r.status).json({ error: r.error });
-      res.json(await tailorResume(r.resume, r.job, chatFn));
+      // Only skills the job actually asks for and you don't already list can be confirmed.
+      const missing = new Set(keywordReport(r.resume, `${r.job.title}\n${r.job.description}`).missing);
+      const raw: unknown[] = Array.isArray(req.body?.confirmed) ? req.body.confirmed : [];
+      const confirmed = raw
+        .filter((c): c is { skill: string; note?: unknown } => !!c && typeof (c as { skill?: unknown }).skill === "string" && missing.has((c as { skill: string }).skill))
+        .map((c) => ({ skill: c.skill, note: typeof c.note === "string" ? c.note.trim().slice(0, 300) : undefined }))
+        .slice(0, 20);
+      res.json(await tailorResume(r.resume, r.job, chatFn, confirmed));
     } catch (err) {
       res.status(502).json({ error: (err as Error).message }); // 502 = the AI service failed, not us
+    }
+  });
+
+  router.post("/answers", async (req, res) => {
+    const chatFn = chat();
+    if (!chatFn) return void res.status(400).json({ error: "Add OPENAI_API_KEY to jobmatch/.env to draft answers." });
+    const body = req.body ?? {};
+    const questions = Array.isArray(body.questions)
+      ? body.questions.filter((q: unknown): q is string => typeof q === "string" && !!q.trim()).map((q: string) => q.trim().slice(0, 500)).slice(0, 10)
+      : [];
+    if (!questions.length) return void res.status(400).json({ error: "questions are required" });
+    const resume = await readResume();
+    if (!resume) return void res.status(400).json({ error: "Pick a resume on the Resumes page first." });
+    try {
+      const job = typeof body.jobId === "string" ? await lookupJob(body.jobId) : null;
+      const info = {
+        company: job?.company ?? String(body.company ?? "").slice(0, 100),
+        title: job?.title ?? String(body.title ?? "").slice(0, 200),
+        description: job?.description ?? "",
+      };
+      res.json({ answers: await draftAnswers(questions, resume, info, chatFn) });
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
     }
   });
 

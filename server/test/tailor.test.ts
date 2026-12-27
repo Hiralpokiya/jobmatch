@@ -56,3 +56,31 @@ describe("tailorResume", () => {
     expect(r.report.missing).toEqual(["React"]);
   });
 });
+
+import { draftAnswers } from "../src/answers.js";
+
+describe("draftAnswers", () => {
+  it("returns one checked answer per question, in order", async () => {
+    const fakeChat = async () => '```json\n{"answers": ["I built REST APIs in Node.js \u2014 and enjoyed it.", "[Write this one yourself: your resume doesn\'t cover it]", "I scaled revenue 300% with Kubernetes."]}\n```';
+    const r = await draftAnswers(["Why us?", "Salary?", "Proudest work?"], RESUME, { company: "Stripe", title: "SWE", description: "" }, fakeChat);
+    expect(r.map((a) => a.question)).toEqual(["Why us?", "Salary?", "Proudest work?"]);
+    expect(r[0]).toEqual({ question: "Why us?", answer: "I built REST APIs in Node.js, and enjoyed it.", flags: [] }); // em dash removed
+    expect(r[1].flags).toEqual([]);
+    expect(r[2].flags).toEqual(['Number "300%" isn\'t in your resume', 'Skill "Kubernetes" isn\'t in your resume']);
+  });
+
+  it("explains a malformed AI reply", async () => {
+    await expect(draftAnswers(["Q"], RESUME, { company: "", title: "", description: "" }, async () => "not json")).rejects.toThrow(/format/);
+  });
+});
+
+import { openAIChat } from "../src/tailor.js";
+
+describe("openAIChat", () => {
+  it("turns Node's vague 'fetch failed' into a clear message", async () => {
+    const offline = (async () => {
+      throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } });
+    }) as unknown as typeof fetch;
+    await expect(openAIChat("key", offline)("sys", "user")).rejects.toThrow("Couldn't reach OpenAI (ENOTFOUND)");
+  });
+});

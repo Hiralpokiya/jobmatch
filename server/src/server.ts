@@ -5,6 +5,7 @@
 //   POST /api/score    -> filters + match score for one pasted job
 //   /api/jobs/:id/keywords, /api/jobs/:id/tailor, /api/connections, /api/referrals -> see assistRoutes.ts
 //   GET/PUT /api/profile -> autofill answers for the Chrome extension (see profile.ts)
+//   GET /api/jobs-by-url -> which job is on a page (for the extension's side panel)
 //   GET  /api/resume   -> is a resume uploaded, and how long is it
 //   POST /api/resume   -> upload a resume (PDF or .txt); it stays until removed
 //   DELETE /api/resume -> remove the saved resume
@@ -22,13 +23,14 @@ import { resumeToText, MIN_RESUME_CHARS } from "./resume.js";
 import { scorePastedJob, type PastedJob, type ScoreResult } from "./score.js";
 import { pgStore, type ApplicationsStore } from "./applications.js";
 import { applicationsRouter } from "./applicationsRoutes.js";
-import { createPool } from "./db.js";
+import { createPool, migrate } from "./db.js";
 import { pgResumeStore, type Resume, type ResumeStore } from "./resumes.js";
 import { resumesRouter } from "./resumesRoutes.js";
 import { assistRouter, type JobLookup } from "./assistRoutes.js";
 import { openAIChat, type ChatFn } from "./tailor.js";
 import { pgConnectionStore, type ConnectionStore } from "./connections.js";
 import { pgProfileStore, profileRouter, type ProfileStore } from "./profile.js";
+import { boardFromUrl, greenhouseId, jobUrlKey } from "./urls.js";
 
 // Load secrets from jobmatch/.env (OPENAI_API_KEY) if the file exists.
 try {
@@ -85,6 +87,19 @@ export const liveLoader: Loader = async (options, fresh) => {
 // Finds a collected job by id (for tailoring). Tests pass their own.
 export const liveLookup: JobLookup = async (id) => collected?.jobs.find((j) => `${j.source}:${j.externalId}` === id) ?? null;
 
+// Finds a collected job by the address of the page you're on (for the extension's side panel).
+export type UrlLookup = (url: string) => Promise<Job | null>;
+export const liveUrlLookup: UrlLookup = async (url) => {
+  const jobs = collected?.jobs ?? [];
+  const gh = greenhouseId(url);
+  if (gh) {
+    const byId = jobs.find((j) => j.source === "greenhouse" && j.externalId === gh);
+    if (byId) return byId;
+  }
+  const key = jobUrlKey(url);
+  return key ? jobs.find((j) => jobUrlKey(j.url) === key) ?? null : null;
+};
+
 const liveChat = (): ChatFn | null => (process.env.OPENAI_API_KEY ? openAIChat(process.env.OPENAI_API_KEY) : null);
 
 // Optional pieces tests can replace.
@@ -93,6 +108,7 @@ export interface Extras {
   chat?: () => ChatFn | null;
   connections?: ConnectionStore;
   profile?: ProfileStore;
+  lookupUrl?: UrlLookup;
 }
 
 // Scores one pasted job. Tests pass a fake scorer so they never call OpenAI.
@@ -153,6 +169,31 @@ export function createApp(
   }
   app.use("/api/resumes", resumesRouter(resumes, onActiveResumeChange));
   app.use("/api/profile", profileRouter(profile));
+
+  // GET /api/jobs-by-url?url=... -> the job on that page, and its match label if it's on today's list.
+  // Used by the extension's side panel. Unknown pages still return a guessed company name.
+  const lookupUrl = extras.lookupUrl ?? liveUrlLookup;
+  app.get("/api/jobs-by-url", async (req, res) => {
+    const url = typeof req.query.url === "string" ? req.query.url.slice(0, 2000) : "";
+    if (!url) return void res.status(400).json({ error: "url is required" });
+    try {
+      const job = await lookupUrl(url);
+      if (!job) return void res.json({ found: false, board: boardFromUrl(url) });
+      const id = `${job.source}:${job.externalId}`;
+      const match = cache?.data.matches.find((m) => m.id === id || m.postings.some((p) => jobUrlKey(p.url) === jobUrlKey(job.url)));
+      // The resume to attach: the version tailored for this job if there is one, else the one used for matching.
+      const tailored = (await resumes.forJob(match?.id ?? id).catch(() => null)) ?? (match ? null : await resumes.forJob(id).catch(() => null));
+      res.json({
+        found: true,
+        job: { id: match?.id ?? id, company: job.company, title: job.title, location: job.location, url: job.url },
+        onList: !!match,
+        fit: match?.fit ?? null,
+        tailoredResume: tailored ? { id: tailored.id, name: tailored.name } : null,
+      });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
   app.use("/api", assistRouter({
     lookupJob: extras.lookupJob ?? liveLookup,
     chat: extras.chat ?? liveChat,
@@ -269,7 +310,10 @@ export function createApp(
     try {
       const result = await score({ title: title.trim(), description, location: typeof location === "string" ? location : "" });
       // Label the pasted job using today's matches (if they've been scored) as the yardstick.
-      const todaysScores = (cache?.data.matches ?? []).flatMap((m) => (m.score === undefined ? [] : [m.score]));
+      // A pasted job only has raw similarity, so compare it with today's raw similarity values.
+      const todaysScores = (cache?.data.matches ?? [])
+        .flatMap((m) => (m.similarity === undefined ? [] : [m.similarity]))
+        .sort((a, b) => b - a);
       res.json({ ...result, fit: result.score === null ? null : fitForScore(result.score, todaysScores) });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
@@ -283,6 +327,16 @@ export const app = createApp();
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const port = Number(process.env.PORT ?? 4000);
+  // Create any missing tables/columns before serving, so new features work without manual SQL.
+  const migrationPool = createPool();
+  try {
+    const files = await migrate(migrationPool);
+    console.log(`Database ready (${files.length} schema files checked)`);
+  } catch (err) {
+    console.warn(`Database not updated: ${(err as Error).message}. Is Docker running? (docker compose up -d)`);
+  } finally {
+    await migrationPool.end();
+  }
   // 127.0.0.1 = only this computer can connect (your profile has your phone and email).
   app.listen(port, "127.0.0.1", () => console.log(`API on http://localhost:${port}`));
 }

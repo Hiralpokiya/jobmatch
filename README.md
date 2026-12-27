@@ -58,3 +58,11 @@ Add companies in `server/companies.json` (`ats` is `greenhouse`, `lever` or `ash
 
 `reference/python-prototype` is the first prototype in Python, kept for comparison.
 
+
+## Autofill extension
+
+`extension/` is a Chrome extension that fills job application forms from your JobMatch profile (Profile page). It never submits and never touches CAPTCHAs. Gender and race questions are always left to you; veteran and disability status are filled only if you chose an answer on the Profile page. It attaches your resume as a PDF (the version tailored for that job, if you saved one) and answers open questions from your resume with AI, filling them in for you to review (anything it can't back up from your resume is outlined in orange or left empty).
+
+1. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and choose the `extension` folder.
+2. Keep the server running, open an application form, click the **JobMatch** icon to open the side panel, then **Autofill**. Chrome asks once per site for permission to fill its forms.
+3. Tests: `node --test extension/test/*.test.cjs`
