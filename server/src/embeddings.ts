@@ -12,13 +12,19 @@ const MAX_CHARS = 8000; // keep each text well under the model's input limit
 
 const hash = (text: string) => createHash("sha256").update(`${MODEL}:${text}`).digest("hex");
 
+// Read the (large) cache file once, then keep it in memory for the life of the server.
+let memory: Record<string, number[]> | null = null;
 async function loadCache(): Promise<Record<string, number[]>> {
+  if (memory) return memory;
   try {
-    return JSON.parse(await readFile(CACHE_FILE, "utf8"));
+    memory = JSON.parse(await readFile(CACHE_FILE, "utf8")) as Record<string, number[]>;
   } catch {
-    return {};
+    memory = {};
   }
+  return memory;
 }
+
+const BATCH = 100; // texts per request, well under OpenAI's per-request limit
 
 export function openAIEmbed(apiKey: string, fetchFn: typeof fetch = fetch): EmbedFn {
   return async (texts) => {
@@ -27,14 +33,17 @@ export function openAIEmbed(apiKey: string, fetchFn: typeof fetch = fetch): Embe
     const missing = [...new Set(clipped.filter((t) => !cache[hash(t)]))];
 
     if (missing.length > 0) {
-      const res = await fetchFn("https://api.openai.com/v1/embeddings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({ model: MODEL, input: missing }),
-      });
-      if (!res.ok) throw new Error(`OpenAI embeddings: HTTP ${res.status}`);
-      const body = (await res.json()) as { data: { embedding: number[]; index: number }[] };
-      for (const item of body.data) cache[hash(missing[item.index])] = item.embedding;
+      for (let i = 0; i < missing.length; i += BATCH) {
+        const batch = missing.slice(i, i + BATCH);
+        const res = await fetchFn("https://api.openai.com/v1/embeddings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+          body: JSON.stringify({ model: MODEL, input: batch }),
+        });
+        if (!res.ok) throw new Error(`OpenAI embeddings: HTTP ${res.status}`);
+        const body = (await res.json()) as { data: { embedding: number[]; index: number }[] };
+        for (const item of body.data) cache[hash(batch[item.index])] = item.embedding;
+      }
       await mkdir(new URL("../.cache/", import.meta.url), { recursive: true });
       await writeFile(CACHE_FILE, JSON.stringify(cache));
     }

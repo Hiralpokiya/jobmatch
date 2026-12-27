@@ -5,6 +5,7 @@
 // "5+ years" written further down a posting can be missed. Always read the full posting.
 import type { Job } from "../models.js";
 import { htmlToReadableText, looksRemote } from "../text.js";
+import { mapLimit } from "../limit.js";
 
 export interface AdzunaSearch {
   what: string;    // e.g. "software engineer"
@@ -83,13 +84,11 @@ export async function search(s: AdzunaSearch, keys: AdzunaKeys, fetchFn: typeof 
 export async function collectAdzuna(searches: AdzunaSearch[], keys: AdzunaKeys, fetchFn: typeof fetch = fetch) {
   const byId = new Map<string, Job>();
   const errors: string[] = [];
-  for (const s of searches) {
-    try {
-      for (const job of await search(s, keys, fetchFn)) byId.set(job.externalId, job);
-    } catch (err) {
-      errors.push((err as Error).message);
-      if (/key rejected|limit reached/.test((err as Error).message)) break; // no point trying the rest
-    }
+  // 3 searches at a time; a rejected key or used-up limit fails every search the same way, so report it once.
+  const results = await mapLimit(searches, 3, (s) => search(s, keys, fetchFn).then((jobs) => ({ jobs, error: null as string | null }), (err: Error) => ({ jobs: [] as Job[], error: err.message })));
+  for (const r of results) {
+    for (const job of r.jobs) byId.set(job.externalId, job);
+    if (r.error && !errors.includes(r.error)) errors.push(r.error);
   }
   return { jobs: [...byId.values()], errors };
 }

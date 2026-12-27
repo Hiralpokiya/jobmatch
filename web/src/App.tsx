@@ -163,6 +163,12 @@ export default function App() {
     <div className="layout">
       <Sidebar matchCount={data?.funnel.eligible ?? 0} companies={data?.companies ?? 0} page={page} onNavigate={(p) => { setPage(p); setOpenJobId(null); window.history.pushState(null, "", p === "profile" ? "/profile" : "/"); }} />
       <main className="main">
+        {import.meta.env.VITE_DEMO === "true" && (
+          <div className="demo-banner" role="note">
+            <b>Live demo.</b> Real public job postings (snapshot) and a fictional resume. Changes reset when you refresh, and AI features show sample results.
+            <a href="https://github.com/Hiralpokiya/jobmatch" target="_blank" rel="noreferrer">See the code on GitHub ↗</a>
+          </div>
+        )}
         {page === "profile" ? (
           <>
             <header className="header">

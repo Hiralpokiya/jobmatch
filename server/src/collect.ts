@@ -8,6 +8,7 @@ import * as ashby from "./sources/ashby.js";
 import * as smartrecruiters from "./sources/smartrecruiters.js";
 import * as workable from "./sources/workable.js";
 import { evaluate } from "./filters.js";
+import { mapLimit } from "./limit.js";
 
 export interface Company {
   name: string;
@@ -23,18 +24,30 @@ const FETCHERS: Record<Company["ats"], Fetcher> = {
   workable: workable.fetchJobs,
 };
 
+const BOARDS_AT_ONCE = 8; // fetch 8 company boards at the same time instead of one by one
+
+export interface Timing {
+  name: string;
+  ms: number;
+  jobs: number;
+}
+
 // One failing company must not stop the whole run, so errors are collected, not thrown.
 export async function collect(companies: Company[], fetchFn: typeof fetch = fetch) {
-  const jobs: Job[] = [];
-  const errors: string[] = [];
-  for (const c of companies) {
+  const results = await mapLimit(companies, BOARDS_AT_ONCE, async (c) => {
+    const start = Date.now();
     try {
-      jobs.push(...(await FETCHERS[c.ats](c.board, c.name, fetchFn)));
+      const found = await FETCHERS[c.ats](c.board, c.name, fetchFn);
+      return { jobs: found, error: null as string | null, timing: { name: c.name, ms: Date.now() - start, jobs: found.length } };
     } catch (err) {
-      errors.push(`${c.name}: ${(err as Error).message}`);
+      return { jobs: [], error: `${c.name}: ${(err as Error).message}`, timing: { name: c.name, ms: Date.now() - start, jobs: 0 } };
     }
-  }
-  return { jobs, errors };
+  });
+  return {
+    jobs: results.flatMap((r) => r.jobs),
+    errors: results.flatMap((r) => (r.error ? [r.error] : [])),
+    timings: results.map((r) => r.timing) as Timing[],
+  };
 }
 
 // Only runs when this file is executed directly (npm run collect), not when imported by tests.

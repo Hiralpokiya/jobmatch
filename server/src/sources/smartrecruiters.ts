@@ -4,6 +4,8 @@
 // The list has no description, so we fetch each posting's details (a few at a time).
 import type { Fetcher, Job } from "../models.js";
 import { htmlToReadableText } from "../text.js";
+import { mapLimit } from "../limit.js";
+import { roleOf } from "../roles.js";
 
 interface SRLocation {
   city?: string;
@@ -30,7 +32,10 @@ interface SRDetails extends SRPosting {
 const API = "https://api.smartrecruiters.com/v1/companies";
 const PAGE = 100;
 const MAX_POSTINGS = 500;  // big companies have thousands; this keeps a run fast and polite
-const PARALLEL = 6;        // detail requests at the same time
+const PARALLEL = 10;       // detail requests at the same time
+// Descriptions are fetched one request per posting, so only for roles JobMatch can show you by default-ish.
+// Sales, HR, finance etc. keep an empty description (they're filtered out unless you pick those roles).
+const DETAIL_ROLES = new Set(["Software Engineering", "Data Engineering & Analytics", "Data Science & ML", "Design (UX/UI)", "Product Management", "Security", "IT Operations"]);
 
 // "us" -> "United States", so the country filter understands it.
 const regionName = new Intl.DisplayNames(["en"], { type: "region" });
@@ -75,20 +80,6 @@ export function normalize(company: string, board: string, posting: SRPosting, de
   };
 }
 
-// Runs `task` over `items`, at most `limit` at a time.
-async function mapLimit<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let next = 0;
-  async function worker() {
-    while (next < items.length) {
-      const i = next++;
-      results[i] = await task(items[i]);
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
-}
-
 export const fetchJobs: Fetcher = async (board, company, fetchFn = fetch) => {
   const postings: SRPosting[] = [];
   for (let offset = 0; offset < MAX_POSTINGS; offset += PAGE) {
@@ -99,6 +90,7 @@ export const fetchJobs: Fetcher = async (board, company, fetchFn = fetch) => {
     if (page.content.length < PAGE || postings.length >= page.totalFound) break;
   }
   return mapLimit(postings.slice(0, MAX_POSTINGS), PARALLEL, async (p) => {
+    if (!DETAIL_ROLES.has(roleOf(p.name))) return normalize(company, board, p, null);
     // A failed detail request keeps the job (with no description) instead of dropping it.
     const res = await fetchFn(`${API}/${board}/postings/${p.id}`).catch(() => null);
     const details = res?.ok ? ((await res.json()) as SRDetails) : null;

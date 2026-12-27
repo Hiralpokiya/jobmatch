@@ -32,6 +32,7 @@ import { pgConnectionStore, type ConnectionStore } from "./connections.js";
 import { pgProfileStore, profileRouter, type ProfileStore } from "./profile.js";
 import { boardFromUrl, greenhouseId, jobUrlKey } from "./urls.js";
 import { collectAdzuna, type AdzunaSearch } from "./sources/adzuna.js";
+import { loadCollected, saveCollected, type Collected } from "./jobCache.js";
 
 // Load secrets from jobmatch/.env (OPENAI_API_KEY) if the file exists.
 try {
@@ -49,25 +50,31 @@ export type Loader = (options: FilterOptions, fresh: boolean) => Promise<Matches
 
 // Fetching 34 boards takes 10-30 seconds, so keep the raw jobs for 10 minutes.
 // Switching a filter pill then only re-runs the (fast) filters, not the download.
-let collected: { jobs: Job[]; errors: string[]; companies: number; searches: number; at: number } | null = null;
+let collected: Collected | null = null;
+const SAVED_FOR = 60 * 60 * 1000; // a collection saved on disk is reused for an hour after a restart
 
 export const liveLoader: Loader = async (options, fresh) => {
-  if (!collected || fresh || Date.now() - collected.at > TEN_MINUTES) {
+  // After a restart, reuse the last collection from disk instead of downloading everything again.
+  if (!collected && !fresh) collected = await loadCollected(SAVED_FOR);
+  // Download again only when you click Run collector, or the last collection is over an hour old.
+  if (!collected || fresh || Date.now() - collected.at > SAVED_FOR) {
+    const started = Date.now();
     const companies: Company[] = JSON.parse(await readFile(new URL("../companies.json", import.meta.url), "utf8"));
-    const { jobs, errors } = await collect(companies);
-    // Adzuna (job search across many companies) runs only when its free keys are in .env.
+    // Job boards and Adzuna run at the same time.
     const keys = process.env.ADZUNA_APP_ID && process.env.ADZUNA_APP_KEY
       ? { appId: process.env.ADZUNA_APP_ID, appKey: process.env.ADZUNA_APP_KEY }
       : null;
-    let searchSources = 0;
-    if (keys) {
-      const searches: AdzunaSearch[] = JSON.parse(await readFile(new URL("../searches.json", import.meta.url), "utf8"));
-      const found = await collectAdzuna(searches, keys);
-      jobs.push(...found.jobs);
-      errors.push(...found.errors);
-      searchSources = searches.length;
-    }
-    collected = { jobs, errors, companies: companies.length, searches: searchSources, at: Date.now() };
+    const searches: AdzunaSearch[] = keys ? JSON.parse(await readFile(new URL("../searches.json", import.meta.url), "utf8")) : [];
+    const [boards, adzuna] = await Promise.all([
+      collect(companies),
+      keys ? collectAdzuna(searches, keys) : Promise.resolve({ jobs: [], errors: [] }),
+    ]);
+    const jobs = [...boards.jobs, ...adzuna.jobs];
+    collected = { jobs, errors: [...boards.errors, ...adzuna.errors], companies: companies.length, searches: searches.length, at: Date.now() };
+    await saveCollected(collected).catch(() => {});
+    // Shows where the time went, so slow boards are easy to spot.
+    const slowest = [...boards.timings].sort((a, b) => b.ms - a.ms).slice(0, 3).map((t) => `${t.name} ${(t.ms / 1000).toFixed(1)}s`).join(", ");
+    console.log(`Collected ${jobs.length} jobs in ${((Date.now() - started) / 1000).toFixed(1)}s (slowest: ${slowest})`);
   }
   const { jobs } = collected;
   const result = buildMatches(jobs, collected.companies, [...collected.errors], options);

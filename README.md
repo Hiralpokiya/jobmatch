@@ -4,6 +4,15 @@ Finds early-career software jobs I can actually get, explains every decision, an
 
 Built because auto-apply tools sent 9,000+ untargeted applications for me with almost no results. JobMatch does the opposite: fewer, better-matched applications, with reasons you can check.
 
+
+## Live demo
+
+**[Try it →](https://YOUR-VERCEL-URL.vercel.app)** (no install, no login)
+
+The demo is the real React app built in demo mode (`VITE_DEMO=true`): it answers its API calls in the browser from a
+snapshot of real public job postings and a **fictional** resume, so there's no server, database or AI cost behind it.
+Changes reset on refresh. To refresh the snapshot: start the server, click **Run collector**, then `cd server && npm run demo:snapshot`.
+
 ## How it works
 
 ```
