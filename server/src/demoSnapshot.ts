@@ -7,7 +7,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { loadCollected } from "./jobCache.js";
 import { buildMatches, DEFAULT_OPTIONS, type FilterOptions } from "./matches.js";
 import { rankMatches } from "./rank.js";
-import { keywordReport } from "./keywords.js";
+import { extractSkills, keywordReport, SKILLS } from "./keywords.js";
 import { minYearsRequired } from "./filters.js";
 
 export const DEMO_RESUME = `ALEX RIVERA
@@ -82,6 +82,7 @@ async function main() {
     details[m.id] = {
       job: { id: m.id, company: job.company, title: job.title, location: job.location, url: job.url, postedAt: job.postedAt?.toISOString() ?? null, description },
       keywords: { ...keywordReport(DEMO_RESUME, `${job.title}\n${job.description}`), jobTitle: job.title, minYears: minYearsRequired(job.description) },
+      jobSkills: extractSkills(`${job.title}\n${job.description}`), // so the browser can rescore against an uploaded resume
     };
   }
 
@@ -102,6 +103,8 @@ async function main() {
       shortlisted: built.allJobs?.filter((r) => r.stage === "shortlisted").length ?? 0,
     },
     details,
+    // The skill patterns themselves, so the demo can find skills in a resume a visitor uploads.
+    skillPatterns: SKILLS.map(([name, re]) => [name, re.source, re.flags]),
   };
   const out = new URL("../../web/src/demo/demo-data.json", import.meta.url);
   await mkdir(new URL("./", out), { recursive: true });

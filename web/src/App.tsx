@@ -165,7 +165,7 @@ export default function App() {
       <main className="main">
         {import.meta.env.VITE_DEMO === "true" && (
           <div className="demo-banner" role="note">
-            <b>Live demo.</b> Real public job postings (snapshot) and a fictional resume. Changes reset when you refresh, and AI features show sample results.
+            <b>Live demo.</b> Real public job postings (snapshot) and a fictional resume. Upload your own on the Resumes page: it's read in your browser and never sent anywhere. Changes reset when you refresh, and AI features show sample results.
             <a href="https://github.com/Hiralpokiya/jobmatch" target="_blank" rel="noreferrer">See the code on GitHub ↗</a>
           </div>
         )}

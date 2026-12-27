@@ -1,7 +1,7 @@
 // Finds known skills/tools in text, so we can compare a resume with a job description.
 // Each skill has a display name and a pattern that catches the usual spellings.
 
-const SKILLS: [string, RegExp][] = [
+export const SKILLS: [string, RegExp][] = [
   // languages
   ["JavaScript", /\bjavascript\b|\bes6\b/i],
   ["TypeScript", /\btypescript\b/i],

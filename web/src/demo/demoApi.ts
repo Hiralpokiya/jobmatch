@@ -3,14 +3,48 @@
 // no OpenAI. Anything a visitor changes lives in memory and resets on refresh.
 import data from "./demo-data.json";
 import type { Application, FilterOptions, JobRow, Match, Status } from "../types";
+import { resumeFileToText } from "./readResume";
 
 type Json = object; // any JSON-able value
 const ok = (body: Json, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const fail = (status: number, error: string) => ok({ error }, status);
 
-const matches = data.matches.matches as unknown as Match[];
-const details = data.details as unknown as Record<string, { job: Record<string, unknown>; keywords: { matched: string[]; missing: string[]; coverage: number } }>;
+let matches = data.matches.matches as unknown as Match[];
+type Report = { matched: string[]; missing: string[]; coverage: number; jobTitle?: string; minYears?: number | null };
+const details = data.details as unknown as Record<string, { job: Record<string, unknown>; keywords: Report; jobSkills: string[] }>;
+
+// ---- rescoring against whichever resume is active (an uploaded one included) ----
+const PATTERNS = (data.skillPatterns as [string, string, string][]).map(([name, src, flags]) => [name, new RegExp(src, flags)] as const);
+const skillsIn = (text: string) => PATTERNS.filter(([, re]) => re.test(text)).map(([name]) => name);
+
+// Same idea as the server: share of the job's skills on the resume, labels by position in the list,
+// and never "Strong" when the job names 4+ tools and fewer than half are on the resume.
+function rescore(resumeText: string) {
+  const have = new Set(skillsIn(resumeText));
+  const scored = matches.map((m) => {
+    const d = details[m.id];
+    const jobSkills = d?.jobSkills ?? [];
+    const matched = jobSkills.filter((s) => have.has(s));
+    const missing = jobSkills.filter((s) => !have.has(s));
+    // A posting that names no skills we recognise can't show it fits you, so it ranks below real matches.
+    const coverage = jobSkills.length ? matched.length / jobSkills.length : 0.2;
+    if (d) d.keywords = { ...d.keywords, matched, missing, coverage: Number(coverage.toFixed(2)) };
+    return { ...m, score: Number(coverage.toFixed(3)), skills: { matched: matched.length, total: jobSkills.length, missing } };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  const n = scored.length;
+  const strong = Math.max(1, Math.ceil(n * 0.25));
+  const possibleFrom = n - Math.floor(n * 0.25);
+  matches = scored.map((m, i) => {
+    let fit: Match["fit"] = i < strong ? "strong" : i >= possibleFrom ? "possible" : "good";
+    // The demo has no AI similarity, so "Strong" also needs at least half of the job's skills.
+    if (fit === "strong" && (m.skills.total === 0 || m.skills.matched / m.skills.total < 0.5)) fit = "good";
+    return { ...m, fit };
+  });
+  const order = { strong: 0, good: 1, possible: 2 } as const;
+  matches.sort((a, b) => order[a.fit ?? "possible"] - order[b.fit ?? "possible"] || (b.score ?? 0) - (a.score ?? 0));
+}
 const now = new Date().toISOString();
 
 // ---- things a visitor can change (in memory) ----
@@ -33,6 +67,7 @@ let resumes = [
   { id: 1, name: "Full-stack (sample)", filename: "Alex_Rivera_Resume.pdf" as string | null, content: data.resume, isActive: true, forJob: null as string | null, updatedAt: now },
 ];
 let nextResumeId = 2;
+const activeText = () => resumes.find((r) => r.isActive)?.content ?? data.resume;
 const summary = (r: (typeof resumes)[number]) => {
   const { content, ...rest } = r;
   return { ...rest, characters: content.length };
@@ -74,11 +109,13 @@ function filtered(f: FilterOptions): Match[] {
 function demoTailor(id: string, confirmed: { skill: string }[]) {
   const kw = details[id]?.keywords ?? { matched: [], missing: [], coverage: 0 };
   const extra = confirmed.map((c) => c.skill).filter((s) => kw.missing.includes(s));
-  let text = data.resume;
-  if (extra.length) text = text.replace(/(Tools: [^\n]*)/, `$1, ${extra.join(", ")}`);
+  let text = activeText();
+  // add confirmed skills to a skills line if the resume has one, otherwise as a new line
+  if (extra.length && !/(Tools|Skills|Technologies)[^\n]*:/i.test(text)) text += `\nAdditional skills: ${extra.join(", ")}`;
+  else if (extra.length) text = text.replace(/((?:Tools|Skills|Technologies)[^\n]*:[^\n]*)/i, `$1, ${extra.join(", ")}`);
   const job = details[id]?.job as { title?: string; company?: string } | undefined;
   text = text.replace(
-    /SUMMARY\n[^\n]*/,
+    /SUMMARY\n[^\n]*/i,
     `SUMMARY\nSoftware engineer with 1+ year of experience building web applications with ${[...kw.matched, ...extra].slice(0, 4).join(", ") || "React, TypeScript and Node.js"}, looking to bring that experience to ${job?.company ?? "your team"}.`,
   );
   const total = kw.matched.length + kw.missing.length;
@@ -91,7 +128,7 @@ function demoTailor(id: string, confirmed: { skill: string }[]) {
   };
 }
 
-async function handle(url: URL, method: string, body: unknown): Promise<Response> {
+async function handle(url: URL, method: string, body: unknown, headers: Headers): Promise<Response> {
   const p = url.pathname;
   const q = url.searchParams;
 
@@ -131,7 +168,26 @@ async function handle(url: URL, method: string, body: unknown): Promise<Response
     return ok({ hasResume: !!a, filename: a ? `${a.name} (${a.filename ?? "edited text"})` : null, characters: a?.content.length ?? 0, uploadedAt: a?.updatedAt ?? null });
   }
   if (p === "/api/resumes" && method === "GET") return ok(resumes.map(summary));
-  if (p === "/api/resumes" && method === "POST") return fail(400, "Uploading files is turned off in the demo. Try editing the sample resume instead.");
+  if (p === "/api/resumes" && method === "POST") {
+    const file = body as Blob | null;
+    const decode = (v: string | null) => { try { return decodeURIComponent(v ?? ""); } catch { return v ?? ""; } };
+    const filename = decode(headers.get("x-filename"));
+    const name = decode(headers.get("x-resume-name")).trim() || filename.replace(/\.[^.]+$/, "") || "My resume";
+    if (!(file instanceof Blob)) return fail(400, "No file received");
+    let text: string;
+    try {
+      text = await resumeFileToText(file, filename);
+    } catch (err) {
+      return fail(400, (err as Error).message);
+    }
+    if (text.length < 200) return fail(400, "Couldn't read enough text. Is the PDF a scanned image? Try a text-based PDF or a .txt file.");
+    // Your upload becomes the active resume right away, and the jobs are rescored against it.
+    resumes = resumes.map((r) => ({ ...r, isActive: false }));
+    const r = { id: nextResumeId++, name: name.slice(0, 80), filename, content: text, isActive: true, forJob: null as string | null, updatedAt: new Date().toISOString() };
+    resumes.push(r);
+    rescore(text);
+    return ok({ ...summary(r), content: r.content }, 201);
+  }
   if (p === "/api/resumes/text" && method === "POST") {
     const b = body as { name: string; content: string; forJob?: string };
     const r = { id: nextResumeId++, name: b.name, filename: null, content: b.content, isActive: false, forJob: b.forJob ?? null, updatedAt: new Date().toISOString() };
@@ -145,18 +201,23 @@ async function handle(url: URL, method: string, body: unknown): Promise<Response
     if (!r) return fail(404, "not found");
     if (resumeMatch[2] === "/activate") {
       resumes = resumes.map((x) => ({ ...x, isActive: x.id === id }));
+      rescore(r.content);
       return ok({ ...summary(r), isActive: true, content: r.content });
     }
     if (resumeMatch[2] === "/pdf") return fail(400, "Use Download PDF (it works in the demo).");
     if (method === "PUT") {
       const b = body as { name: string; content: string };
       Object.assign(r, { name: b.name, content: b.content, updatedAt: new Date().toISOString() });
+      if (r.isActive) rescore(r.content);
       return ok({ ...summary(r), content: r.content });
     }
     if (method === "DELETE") {
       if (resumes.length === 1) return fail(400, "Keep at least one resume in the demo.");
       resumes = resumes.filter((x) => x.id !== id);
-      if (r.isActive) resumes[0].isActive = true;
+      if (r.isActive) {
+        resumes[0].isActive = true;
+        rescore(resumes[0].content);
+      }
       return ok({ deleted: id });
     }
     return ok({ ...summary(r), content: r.content });
@@ -202,6 +263,9 @@ async function handle(url: URL, method: string, body: unknown): Promise<Response
   return fail(404, `The demo doesn't support ${method} ${p}`);
 }
 
+// Score the starting list the same way, so labels don't jump when a visitor uploads a resume.
+rescore(data.resume);
+
 // Replaces fetch for /api/* requests only; everything else (fonts, links) goes to the network as usual.
 export function installDemo() {
   const realFetch = window.fetch.bind(window);
@@ -209,11 +273,11 @@ export function installDemo() {
     const url = new URL(typeof input === "string" || input instanceof URL ? input.toString() : input.url, window.location.origin);
     if (!url.pathname.startsWith("/api/")) return realFetch(input, init);
     const method = (init?.method ?? "GET").toUpperCase();
-    let body: unknown = null;
+    let body: unknown = init?.body ?? null; // a File for uploads
     if (typeof init?.body === "string") {
       try { body = JSON.parse(init.body); } catch { body = init.body; }
     }
     await new Promise((r) => setTimeout(r, 120)); // a little realistic delay
-    return handle(url, method, body);
+    return handle(url, method, body, new Headers(init?.headers));
   };
 }

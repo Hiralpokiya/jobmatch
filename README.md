@@ -11,7 +11,7 @@ Built because auto-apply tools sent 9,000+ untargeted applications for me with a
 
 The demo is the real React app built in demo mode (`VITE_DEMO=true`): it answers its API calls in the browser from a
 snapshot of real public job postings and a **fictional** resume, so there's no server, database or AI cost behind it.
-Changes reset on refresh. To refresh the snapshot: start the server, click **Run collector**, then `cd server && npm run demo:snapshot`.
+Visitors can upload their own resume (PDF or .txt): it is read in the browser with pdf.js, never uploaded, and the jobs are rescored by skills against it. Changes reset on refresh. To refresh the snapshot: start the server, click **Run collector**, then `cd server && npm run demo:snapshot`.
 
 ## How it works
 
