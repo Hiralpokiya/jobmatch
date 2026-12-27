@@ -118,6 +118,12 @@ export function JobPage({ match, onBack, onApply }: Props) {
           )}
         </aside>
       </div>
+
+      {/* Phones: the side card sits below the description, so keep Apply reachable at the bottom of the screen */}
+      <div className="jp-mobile-bar">
+        <a className="btn" href={match.url} target="_blank" rel="noreferrer">Posting ↗</a>
+        <button type="button" className="btn btn-primary" onClick={() => onApply(match)}>Apply</button>
+      </div>
     </div>
   );
 }

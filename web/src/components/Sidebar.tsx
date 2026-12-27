@@ -1,4 +1,6 @@
-// Left navigation. Clicking a page tells App which page to show (no router needed for two pages).
+// Left navigation. Clicking a page tells App which page to show.
+// On phones and small tablets it becomes a slim top bar with a menu button (see styles.css).
+import { useState } from "react";
 export type Page = "matches" | "applications" | "resumes" | "profile";
 
 interface Props {
@@ -8,9 +10,14 @@ interface Props {
   onNavigate: (page: Page) => void;
 }
 
-export function Sidebar({ matchCount, companies, page, onNavigate }: Props) {
+export function Sidebar({ matchCount, companies, page, onNavigate: navigate }: Props) {
+  const [open, setOpen] = useState(false); // mobile menu
+  const onNavigate = (p: Page) => {
+    setOpen(false);
+    navigate(p);
+  };
   return (
-    <nav className="sidebar" aria-label="Main">
+    <nav className={`sidebar${open ? " open" : ""}`} aria-label="Main">
       <div className="brand">
         <div className="brand-mark">
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round">
@@ -20,7 +27,13 @@ export function Sidebar({ matchCount, companies, page, onNavigate }: Props) {
         </div>
         JobMatch
       </div>
-      <div className="nav">
+      <button type="button" className="menu-toggle" aria-expanded={open} aria-controls="main-nav" onClick={() => setOpen((o) => !o)}>
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          {open ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+        </svg>
+        <span className="sr-only">{open ? "Close menu" : "Open menu"}</span>
+      </button>
+      <div className="nav" id="main-nav">
         <button type="button" className={page === "matches" ? "active" : ""} aria-current={page === "matches" ? "page" : undefined} onClick={() => onNavigate("matches")}>
           Matches <span>{matchCount}</span>
         </button>

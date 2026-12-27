@@ -440,3 +440,111 @@ button.chip-toggle:hover:not(:disabled) { border-color: var(--accent); }
 .more-row:hover { border-color: var(--accent); background: var(--accent-soft); }
 .more-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .more-reset { align-self: center; }
+
+
+/* =========================================================
+   Small screens
+   ========================================================= */
+.menu-toggle { display: none; }
+
+/* Tablets and phones: sidebar becomes a top bar with a menu */
+@media (max-width: 860px) {
+  .layout { flex-direction: column; flex-wrap: nowrap; }
+  .sidebar {
+    flex: none; max-width: none; width: 100%;
+    flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 10px 16px; border-right: none; border-bottom: 1px solid var(--line);
+    position: sticky; top: 0; z-index: 30;
+  }
+  .brand { font-size: 18px; }
+  .menu-toggle { all: unset; cursor: pointer; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; color: var(--ink); }
+  .menu-toggle:hover { background: var(--bg); }
+  .menu-toggle:focus-visible { outline: 2px solid var(--accent); }
+  .nav { display: none; width: 100%; padding: 4px 0 8px; }
+  .sidebar.open .nav { display: flex; }
+  .sidebar-note { display: none; }
+  .main { padding-top: 20px; }
+
+  /* Job page: Apply bar stuck to the bottom of the screen */
+  .jp { padding-bottom: 72px; }
+  .jp-mobile-bar {
+    display: flex; gap: 10px; position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line);
+    box-shadow: 0 -6px 20px rgba(0,0,0,.06);
+  }
+  .jp-mobile-bar .btn { flex: 1; display: flex; align-items: center; justify-content: center; text-decoration: none; }
+  .jp-mobile-bar .btn-primary { flex: 2; }
+  .jp-side .jp-card:first-child .btn { display: none; } /* Apply/Posting are in the bottom bar now */
+}
+.jp-mobile-bar { display: none; }
+@media (max-width: 860px) { .jp-mobile-bar { display: flex; } }
+
+/* Phones */
+@media (max-width: 600px) {
+  .main { padding: 16px 14px 40px; gap: 18px; }
+  .header h1 { font-size: 28px; }
+  .header .btn-primary { width: 100%; }
+
+  /* Funnel: three compact numbers in a row */
+  .funnel { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .card-button { padding: 12px 10px; gap: 2px; }
+  .card-button.highlight { padding: 11px 9px; }
+  .card-button .label { font-size: 11px; line-height: 1.3; }
+  .card-button .value { font-size: 22px; }
+  .card-button .sub { display: none; }
+  .card-link { font-size: 11px; }
+
+  /* Dropdown panels open as a bottom sheet instead of running off the screen */
+  .dd-panel, .dd-panel-wide {
+    position: fixed; left: 10px; right: 10px; top: auto; bottom: 10px; width: auto; max-width: none;
+    max-height: 70vh; overflow-y: auto; z-index: 40; box-shadow: 0 -10px 40px rgba(0,0,0,.18);
+  }
+  .filters .chips { gap: 6px; }
+  .dd-button { min-height: 36px; padding: 0 10px; font-size: 13px; }
+
+  /* Job cards: tighter, details in two columns, compact fit panel */
+  .job-main { padding: 16px; gap: 12px; }
+  .logo { width: 44px; height: 44px; font-size: 20px; border-radius: 10px; }
+  .job-top { gap: 12px; }
+  .job-heading h3 { font-size: 17px; }
+  .job-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; font-size: 13px; }
+  .job-actions .btn { flex: 1; }
+  .job-fit { padding: 14px 16px; border-left: none; border-top: 1px solid var(--line); gap: 6px; }
+  .job-fit strong { font-size: 16px; }
+  .job-fit ul { padding-top: 8px; }
+
+  /* Job page header and tabs */
+  .jp-head { align-items: flex-start; gap: 12px; }
+  .jp-head .logo-lg { width: 48px; height: 48px; font-size: 22px; border-radius: 12px; }
+  .jp-title h1 { font-size: 22px; }
+  .jp-facts { gap: 6px; font-size: 12px; }
+  .jp-facts li { padding: 3px 8px; border-radius: 999px; background: #efefea; }
+  .jp-facts li + li::before { content: none; }
+  .jp-tabs { padding: 0 6px; }
+  .jp-tabs { gap: 0; }
+  .jp-tabs button { padding: 14px 9px 12px; font-size: 13.5px; }
+  .jp-panel { padding: 18px 16px 24px; }
+
+  /* Pop-ups: full width, comparison table stacks */
+  .modal { padding: 18px 16px; }
+  .modal-wide { width: calc(100vw - 16px); max-height: calc(100vh - 16px); }
+  .stepper { justify-content: flex-start; gap: 6px 14px; font-size: 12px; }
+  .match-hero { padding: 14px; flex-wrap: nowrap; }
+  .match-hero h3 { font-size: 16px; }
+  .gauge { width: 84px; height: 84px; border-width: 6px; flex: none; }
+  .gauge strong { font-size: 22px; }
+  .compare, .compare tbody, .compare tr, .compare th, .compare td { display: block; width: auto; }
+  .compare tr { padding: 10px 0; border-top: 1px solid var(--line); }
+  .compare th, .compare td { padding: 2px 0; border: none; white-space: normal; }
+  .compare td:nth-of-type(1):not(:only-of-type)::before { content: "This job: "; color: var(--muted); }
+  .compare td:nth-of-type(2)::before { content: "You: "; color: var(--muted); }
+  .editor-actions .btn { flex: 1 1 auto; }
+
+  /* Applications board: empty columns don't need much height */
+  .column { min-height: 0; }
+
+  /* Profile + resumes */
+  .profile-card { padding: 16px; }
+  .resume-editor { padding: 16px; }
+  .resume-preview { padding: 18px 16px; }
+}
