@@ -1,0 +1,12 @@
+{
+  "count": 2,
+  "results": [
+    { "id": "4410001", "title": "Junior <strong>Software Engineer</strong>", "redirect_url": "https://www.adzuna.com/land/ad/4410001",
+      "created": "2026-12-20T08:00:00Z", "company": { "display_name": "Acme Payments" },
+      "location": { "display_name": "Irvine, Orange County", "area": ["US", "California", "Orange County", "Irvine"] },
+      "description": "Build React and Node.js features. 0-2 years of experience..." },
+    { "id": "4410002", "title": "Data Engineer (Remote)", "redirect_url": "https://www.adzuna.com/land/ad/4410002",
+      "company": { "display_name": "Globex" }, "location": { "display_name": "US", "area": ["US"] },
+      "description": "Python, SQL and Airflow pipelines." }
+  ]
+}

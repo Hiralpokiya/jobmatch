@@ -174,7 +174,7 @@ export default function App() {
 
         {data && (
           <>
-            <FunnelCards funnel={data.funnel} companies={data.companies} view={view} onView={setView} />
+            <FunnelCards funnel={data.funnel} companies={data.companies} searches={data.searches} view={view} onView={setView} />
             <Filters filters={filters} countryCounts={data.countryCounts ?? []} roleCounts={data.roleCounts ?? []} onChange={changeFilters} disabled={loading} />
             {view === "shortlist" ? (
               <>

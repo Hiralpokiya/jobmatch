@@ -31,6 +31,7 @@ import { openAIChat, type ChatFn } from "./tailor.js";
 import { pgConnectionStore, type ConnectionStore } from "./connections.js";
 import { pgProfileStore, profileRouter, type ProfileStore } from "./profile.js";
 import { boardFromUrl, greenhouseId, jobUrlKey } from "./urls.js";
+import { collectAdzuna, type AdzunaSearch } from "./sources/adzuna.js";
 
 // Load secrets from jobmatch/.env (OPENAI_API_KEY) if the file exists.
 try {
@@ -48,16 +49,29 @@ export type Loader = (options: FilterOptions, fresh: boolean) => Promise<Matches
 
 // Fetching 34 boards takes 10-30 seconds, so keep the raw jobs for 10 minutes.
 // Switching a filter pill then only re-runs the (fast) filters, not the download.
-let collected: { jobs: Job[]; errors: string[]; companies: number; at: number } | null = null;
+let collected: { jobs: Job[]; errors: string[]; companies: number; searches: number; at: number } | null = null;
 
 export const liveLoader: Loader = async (options, fresh) => {
   if (!collected || fresh || Date.now() - collected.at > TEN_MINUTES) {
     const companies: Company[] = JSON.parse(await readFile(new URL("../companies.json", import.meta.url), "utf8"));
     const { jobs, errors } = await collect(companies);
-    collected = { jobs, errors, companies: companies.length, at: Date.now() };
+    // Adzuna (job search across many companies) runs only when its free keys are in .env.
+    const keys = process.env.ADZUNA_APP_ID && process.env.ADZUNA_APP_KEY
+      ? { appId: process.env.ADZUNA_APP_ID, appKey: process.env.ADZUNA_APP_KEY }
+      : null;
+    let searchSources = 0;
+    if (keys) {
+      const searches: AdzunaSearch[] = JSON.parse(await readFile(new URL("../searches.json", import.meta.url), "utf8"));
+      const found = await collectAdzuna(searches, keys);
+      jobs.push(...found.jobs);
+      errors.push(...found.errors);
+      searchSources = searches.length;
+    }
+    collected = { jobs, errors, companies: companies.length, searches: searchSources, at: Date.now() };
   }
   const { jobs } = collected;
   const result = buildMatches(jobs, collected.companies, [...collected.errors], options);
+  result.searches = collected.searches;
 
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return result;

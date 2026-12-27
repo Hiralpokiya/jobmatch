@@ -26,6 +26,7 @@ export interface Match {
 export interface MatchesResponse {
   funnel: { collected: number; passedLevelAndVisa: number; eligible: number };
   companies: number;
+  searches?: number; // Adzuna searches run (0 when no keys)
   matches: Match[];
   errors: string[];
   scored: boolean;

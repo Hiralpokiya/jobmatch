@@ -7,7 +7,7 @@ Built because auto-apply tools sent 9,000+ untargeted applications for me with a
 ## How it works
 
 ```
-Greenhouse / Lever / Ashby / SmartRecruiters / Workable public APIs
+Greenhouse / Lever / Ashby / SmartRecruiters / Workable public APIs + Adzuna search API
               │  (collect.ts, one adapter per ATS)
               ▼
    normalized Job model  ──►  explainable filters  ──►  Postgres + pgvector

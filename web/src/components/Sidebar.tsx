@@ -35,7 +35,7 @@ export function Sidebar({ matchCount, companies, page, onNavigate }: Props) {
         </button>
       </div>
       <div className="sidebar-note">
-        Sources: Greenhouse, Lever, Ashby, SmartRecruiters and Workable public job boards. {companies} companies tracked.
+        Sources: Greenhouse, Lever, Ashby, SmartRecruiters and Workable job boards, plus Adzuna search. {companies} companies tracked.
       </div>
     </nav>
   );
