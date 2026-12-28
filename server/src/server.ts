@@ -69,7 +69,24 @@ export type Loader = (options: FilterOptions, fresh: boolean, resume: string | n
 let collected: Collected | null = null;
 let collecting: Promise<Collected> | null = null; // one download at a time, shared by everyone waiting
 const filtered = new Map<string, MatchesResponse>(); // filter results per collection + filter set
-const REFRESH_AFTER = 6 * 60 * 60 * 1000;         // older than this: show it, and refresh in the background
+// How often jobs are collected by themselves. AUTO_COLLECT_HOURS (default 3); 0 = only when you click
+// Run collector (and a visit still refreshes jobs older than 6 hours).
+const AUTO_COLLECT_HOURS = Number(process.env.AUTO_COLLECT_HOURS ?? 3);
+const REFRESH_AFTER = (AUTO_COLLECT_HOURS > 0 ? Math.min(AUTO_COLLECT_HOURS, 6) : 6) * 60 * 60 * 1000; // older: refresh in the background
+
+// Collects again in the background once the jobs are older than AUTO_COLLECT_HOURS, checking every
+// 10 minutes (so a restart or a sleeping server catches up soon after). Returns the timer.
+export function startAutoCollect(hours = AUTO_COLLECT_HOURS): NodeJS.Timeout | null {
+  if (!(hours > 0)) return null;
+  const check = () => {
+    if (collecting || !collected || Date.now() - collected.at < hours * 3_600_000) return;
+    console.log(`Auto-collect: jobs are ${((Date.now() - collected.at) / 3_600_000).toFixed(1)} hours old, collecting`);
+    void collectNow().catch((err) => console.warn(`Auto-collect failed: ${(err as Error).message}`));
+  };
+  setTimeout(check, 60_000).unref(); // shortly after starting
+  console.log(`Auto-collect: new jobs every ${hours} hours`);
+  return setInterval(check, 10 * 60_000).unref() as NodeJS.Timeout;
+}
 
 // One database pool for the job store and embedding cache (created on first use).
 let sharedPool: ReturnType<typeof createPool> | null = null;
@@ -662,6 +679,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }, 10 * 60 * 1000).unref();
     console.log(`Keep-awake: visiting ${publicUrl}/health every 10 minutes`);
   }
+  startAutoCollect();
   // Background Gmail checking. INBOX_CHECK_MINUTES (default 3); 0 turns it off.
   const every = Number(process.env.INBOX_CHECK_MINUTES ?? 3);
   if (googleConfig() && every > 0) {
