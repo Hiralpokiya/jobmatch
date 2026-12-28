@@ -227,6 +227,7 @@ export default function App() {
           <div>
             <h1>Today's matches</h1>
             <p>Entry-level software and data roles in the US. Every job shows why it made the list.</p>
+            {data?.updatedAt && <p className="muted updated">Jobs updated {updatedLabel(data.updatedAt)}</p>}
           </div>
           <button type="button" className="btn btn-primary" onClick={runCollector} disabled={loading}>
             {loading ? "Collecting…" : "Run collector"}
@@ -294,4 +295,13 @@ export default function App() {
       )}
     </div>
   );
+}
+
+// "just now", "4 min ago", "3 hours ago", or a date, for when the job list was collected.
+function updatedLabel(iso: string): string {
+  const min = Math.floor((Date.now() - new Date(iso).getTime()) / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)} hours ago`;
+  return `on ${new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
 }

@@ -14,8 +14,10 @@ export default async function handler(req, res) {
     : null;
   try {
     const data = await liveDemo({ adzuna: keys, budgetMs: 40_000 });
-    // CDN: fresh for 10 min; after that, serve the old copy instantly while refreshing in the background.
-    res.setHeader("Cache-Control", "public, s-maxage=600, stale-while-revalidate=3600");
+    // CDN cache. Page load (/api/demo-live): fresh for 10 min, then the old copy is served instantly while it refreshes.
+    // Run collector (/api/demo-live?m=<minute>): a new URL each minute, so at most one real collection per minute.
+    const fresh = new URL(req.url, "http://x").searchParams.has("m");
+    res.setHeader("Cache-Control", fresh ? "public, s-maxage=60" : "public, s-maxage=600, stale-while-revalidate=3600");
     return res.status(200).json(data);
   } catch (err) {
     // The site falls back to its built-in snapshot when this fails.

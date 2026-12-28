@@ -137,7 +137,7 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
   const q = url.searchParams;
 
   if (p === "/api/matches") {
-    if (q.get("refresh") === "1") await fetchLive();                    // Run collector: wait for live jobs
+    if (q.get("refresh") === "1") await fetchLive(true);                   // Run collector: wait for live jobs
     else if (liveLoad) await Promise.race([liveLoad, wait(3500)]);      // first visit: live if it's quick, else snapshot
     const f = parseFilters(q);
     const list = filtered(f);
@@ -285,8 +285,11 @@ function useData(next: DemoData) {
 
 // Asks /api/demo-live for fresh jobs. Vercel's CDN usually answers instantly from its 10-minute cache;
 // a cold run collects from the job boards (up to ~40 s). On any failure the snapshot stays.
-function fetchLive(): Promise<boolean> {
-  liveLoad = realFetch("/api/demo-live")
+// fresh=true (Run collector) asks for a new collection: the URL changes every minute, so Vercel's CDN
+// serves a cached copy for at most 1 minute (the rate limit), then runs the collector again.
+function fetchLive(fresh = false): Promise<boolean> {
+  const url = fresh ? `/api/demo-live?m=${Math.floor(Date.now() / 60_000)}` : "/api/demo-live";
+  liveLoad = realFetch(url)
     .then((res) => (res.ok ? res.json() : null))
     .then((live) => {
       if (!live || !live.matches) return false;
