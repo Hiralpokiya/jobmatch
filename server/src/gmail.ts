@@ -82,8 +82,21 @@ export interface GmailMessage {
   receivedAt: Date;
 }
 
-// Only emails that look job-related, from the last 60 days.
-export const JOB_QUERY = 'newer_than:60d -in:chats -in:spam -in:trash {application applying applied interview recruiter recruiting "talent acquisition" assessment "coding challenge" offer unfortunately candidate position role hiring "job alert" greenhouse lever ashbyhq workday myworkdayjobs smartrecruiters workable icims jobvite}';
+// Step 1 of keeping personal mail out: ask Gmail only for emails that look like a job search
+// (job phrases, or sent by hiring systems and job boards), from the last 60 days. Gmail does this
+// search on its side, so other emails are never downloaded at all. Rules and AI then check each one again.
+export const JOB_QUERY = [
+  "newer_than:60d -in:chats -in:spam -in:trash",
+  "{",
+  '"your application" "thank you for applying" "thanks for applying" "application received" "application submitted"',
+  '"your candidacy" interview recruiter recruiting "talent acquisition" "coding challenge" "online assessment"',
+  '"offer letter" "job offer" "job alert" "jobs for you" "new jobs" "continue to apply" "complete your application"',
+  "from:greenhouse.io from:greenhouse-mail.io from:lever.co from:ashbyhq.com from:myworkday.com from:myworkdayjobs.com",
+  "from:smartrecruiters.com from:workablemail.com from:icims.com from:jobvite.com from:bamboohr.com from:taleo.net",
+  "from:linkedin.com from:indeed.com from:glassdoor.com from:ziprecruiter.com from:wellfound.com from:dice.com",
+  "from:hackerrank.com from:codesignal.com from:codility.com from:hirevue.com",
+  "}",
+].join(" ");
 
 // "Robinhood Recruiting <no-reply@greenhouse.io>" -> name + address
 export function parseFrom(header: string): { name: string; email: string } {

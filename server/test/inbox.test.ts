@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { classifyByRules, companyCandidates, matchApplication, statusAfterEmail, type EmailHead } from "../src/emailRules.js";
-import { parseFrom } from "../src/gmail.js";
+import { classifyByRules, companyCandidates, looksJobRelated, matchApplication, statusAfterEmail, type EmailHead } from "../src/emailRules.js";
+import { JOB_QUERY, parseFrom } from "../src/gmail.js";
 import { secretBox } from "../src/secretBox.js";
 import { classifyWithAI, syncInbox, type InboxEmail, type InboxStore, type NewEmail } from "../src/inbox.js";
 import type { Application, ApplicationsStore, Status } from "../src/applications.js";
@@ -21,9 +21,21 @@ describe("sorting rules", () => {
     ["Continue to apply for the job Junior Software Engineer", "", "reminder"],
     ["Verify your email address", "Your verification code is 123456", "verification"],
     ["30 new jobs for software engineer", "", "job_alert"],
-    ["Quick question", "I came across your profile and wanted to reach out", "recruiter"],
+    ["Quick question", "I came across your profile and wanted to reach out about a role", "recruiter"],
   ])("%s -> %s", (subject, snippet, expected) => {
     expect(classifyByRules(head(subject, snippet))).toBe(expected);
+  });
+
+  it.each([
+    ["Reminder: your dentist appointment tomorrow", "", "Smile Dental", "office@smiledental.com"],
+    ["Verify your email address", "Your verification code is 123456", "Chase", "no-reply@chase.com"],
+    ["Apply now for 0% APR", "Limited time card offer", "Capital One", "offers@capitalone.com"],
+    ["Don't forget your cart", "Items are waiting", "Target", "deals@target.com"],
+    ["Friendly reminder: Get 50% OFF menu-priced pizzas", "The clock is ticking. Get 50% off while you can!", "Domino's Pizza", "dominos@e-offers.dominos.com"],
+    ["We'd love to schedule a call", "about your home insurance quote", "Geico", "sales@geico.com"],
+  ])("keeps personal mail out: %s", (subject, snippet, fromName, fromEmail) => {
+    expect(classifyByRules(head(subject, snippet, fromName, fromEmail))).toBeNull();
+    expect(looksJobRelated(head(subject, snippet, fromName, fromEmail))).toBe(false);
   });
 
   it("returns null when unsure (those go to AI)", () => {
@@ -67,6 +79,12 @@ describe("which company and application an email is about", () => {
     expect(statusAfterEmail("interview", "rejected")).toBeNull();  // no reopening
     expect(statusAfterEmail("rejection", "offer")).toBeNull();     // offers are never touched
     expect(statusAfterEmail("job_alert", "applied")).toBeNull();
+  });
+
+  it("asks Gmail only for job-search emails, without broad words like offer or position", () => {
+    expect(JOB_QUERY).toContain("from:greenhouse.io");
+    expect(JOB_QUERY).toContain('"your application"');
+    expect(JOB_QUERY).not.toMatch(/\s(offer|position|role|hiring|candidate|unfortunately)\s/);
   });
 
   it("parses From headers", () => {
@@ -117,6 +135,7 @@ function memoryInbox(sealed: string | null): InboxStore & { rows: (NewEmail & { 
     async markRead(id) { const r = rows.find((x) => x.id === id); if (r) r.isRead = true; },
     async markAllRead() { rows.forEach((r) => (r.isRead = true)); },
     async clearChange(id) { const r = rows.find((x) => x.id === id); if (r) r.statusChange = null; },
+    async hide(ids) { rows.forEach((r) => { if (ids.includes(r.id)) r.category = "ignored"; }); },
   };
 }
 
@@ -133,6 +152,7 @@ const MESSAGES: Record<string, { from: string; subject: string; snippet: string;
   m1: { from: '"Robinhood Recruiting" <no-reply@greenhouse.io>', subject: "Thank you for applying to Robinhood", snippet: "We received your application", date: "2026-12-20T10:00:00Z" },
   m2: { from: '"Robinhood Recruiting" <no-reply@greenhouse.io>', subject: "Update on your application", snippet: "Unfortunately we will not be moving forward", date: "2026-12-26T10:00:00Z" },
   m3: { from: "Priya <priya@example.com>", subject: "Following up", snippet: "Hi! Checking in", date: "2026-12-26T11:00:00Z" },
+  m5: { from: "Sam <sam@startup.io>", subject: "Following up on our chat", snippet: "Great talking about the role yesterday", date: "2026-12-26T12:00:00Z" },
   m4: { from: '"Stripe" <careers@stripe.com>', subject: "Interview invitation", snippet: "We'd love to schedule a call", date: "2026-12-27T09:00:00Z" },
 };
 
@@ -174,13 +194,14 @@ describe("syncInbox", () => {
       chat: async () => { aiCalls++; return JSON.stringify({ labels: ["not_job"] }); },
       allowAI: async () => true,
     });
-    expect(result.added).toBe(3);               // m3 was "not_job"
+    expect(result.added).toBe(3);               // m3 personal (dropped by rules), m5 unsure -> AI said not_job
     expect(aiCalls).toBe(1);
+    expect(inbox.rows.find((r) => r.gmailId === "m3")?.category).toBe("ignored");
     expect(apps.find((a) => a.id === 1)!.status).toBe("rejected");  // applied -> (confirmation, no change) -> rejected
     expect(apps.find((a) => a.id === 2)!.status).toBe("interview");
     expect(result.moved.map((m) => `${m.company}:${m.from}->${m.to}`)).toEqual(["Robinhood:applied->rejected", "Stripe:applied->interview"]);
     expect(calls.every((u) => !u.includes("format=full"))).toBe(true); // never downloads full messages
-    expect(calls.filter((u) => u.includes("format=metadata"))).toHaveLength(4);
+    expect(calls.filter((u) => u.includes("format=metadata"))).toHaveLength(5);
 
     // second sync: nothing new, nothing fetched again
     const again = fakeGoogle();
@@ -189,11 +210,21 @@ describe("syncInbox", () => {
     expect(again.calls.filter((u) => u.includes("format=metadata"))).toHaveLength(0);
   });
 
-  it("puts unsure emails in Other when the AI limit is reached", async () => {
+  it("cleans up non-job emails saved by older rules (the Domino's reminder)", async () => {
+    const box = secretBox(randomBytes(32));
+    const inbox = memoryInbox(box.seal("refresh"));
+    await inbox.insert([{ gmailId: "old1", threadId: "t", fromName: "Domino's Pizza", fromEmail: "dominos@e-offers.dominos.com", subject: "Friendly reminder: Get 50% OFF menu-priced pizzas", snippet: "The clock is ticking.", receivedAt: new Date("2026-12-27"), category: "reminder", sortedBy: "rule", applicationId: null, statusChange: null }]);
+    const r = await syncInbox({ inbox, applications: memoryApps([]), google: GOOGLE, box, fetchFn: fakeGoogle().fn, chat: null, allowAI: async () => false });
+    expect(r.hidden).toBe(1);
+    expect((await inbox.list()).some((e) => e.fromName === "Domino's Pizza")).toBe(false);
+  });
+
+  it("hides unsure emails when the AI limit is reached (never shows possibly personal mail)", async () => {
     const box = secretBox(randomBytes(32));
     const inbox = memoryInbox(box.seal("refresh"));
     await syncInbox({ inbox, applications: memoryApps(appsFixture()), google: GOOGLE, box, fetchFn: fakeGoogle().fn, chat: async () => { throw new Error("should not be called"); }, allowAI: async () => false });
-    expect(inbox.rows.find((r) => r.gmailId === "m3")?.category).toBe("other");
+    expect(inbox.rows.find((r) => r.gmailId === "m5")?.category).toBe("ignored");
+    expect((await inbox.list()).map((e) => e.gmailId).sort()).toEqual(["m1", "m2", "m4"]);
   });
 
   it("forgets the connection when access was removed in Google", async () => {

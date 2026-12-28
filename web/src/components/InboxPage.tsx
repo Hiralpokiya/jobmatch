@@ -43,7 +43,8 @@ export function InboxPage() {
     try {
       const r = await syncInbox();
       const moved = r.moved.map((m) => `${m.company} (${m.title}) → ${STATUS_LABELS[m.to]}`);
-      setNote(r.added === 0 ? "No new job emails." : `${r.added} new job ${r.added === 1 ? "email" : "emails"}.${moved.length ? ` Updated: ${moved.join(", ")}.` : ""}`);
+      const cleaned = r.hidden ? ` Removed ${r.hidden} non-job ${r.hidden === 1 ? "email" : "emails"}.` : "";
+      setNote(`${r.added === 0 ? "No new job emails." : `${r.added} new job ${r.added === 1 ? "email" : "emails"}.`}${moved.length ? ` Updated: ${moved.join(", ")}.` : ""}${cleaned}`);
       await reload();
     } catch (err) {
       setError((err as Error).message);

@@ -8,7 +8,7 @@ export type Page = "matches" | "applications" | "inbox" | "resumes" | "profile";
 interface Props {
   user: AuthUser;
   onSignOut?: () => Promise<void>; // not shown in the public demo
-  matchCount: number;
+  matchCount: number | null; // null = jobs not loaded yet (e.g. you opened another page first)
   page: Page;
   onNavigate: (page: Page) => void;
 }
@@ -38,7 +38,7 @@ export function Sidebar({ user, onSignOut, matchCount, page, onNavigate: navigat
       </button>
       <div className="nav" id="main-nav">
         <button type="button" className={page === "matches" ? "active" : ""} aria-current={page === "matches" ? "page" : undefined} onClick={() => onNavigate("matches")}>
-          Matches <span>{matchCount}</span>
+          Matches {matchCount !== null && <span>{matchCount}</span>}
         </button>
         <button type="button" className={page === "applications" ? "active" : ""} aria-current={page === "applications" ? "page" : undefined} onClick={() => onNavigate("applications")}>
           Applications

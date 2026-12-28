@@ -230,4 +230,5 @@ export interface SyncResult {
   added: number;
   moved: { company: string; title: string; from: Status; to: Status }[];
   sortedByAI: number;
+  hidden: number;
 }

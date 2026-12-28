@@ -3,7 +3,7 @@
 // application's status (e.g. Applied -> Rejected), remembering the old status so you can undo it.
 import type pg from "pg";
 import type { ApplicationsStore, Status } from "./applications.js";
-import { CATEGORIES, classifyByRules, matchApplication, statusAfterEmail, type Category, type EmailHead } from "./emailRules.js";
+import { CATEGORIES, classifyByRules, looksJobRelated, matchApplication, statusAfterEmail, type Category, type EmailHead } from "./emailRules.js";
 import { accessTokenFor, gmailClient, GmailError, type GmailMessage } from "./gmail.js";
 import type { GoogleConfig } from "./google.js";
 import type { ChatFn } from "./tailor.js";
@@ -46,6 +46,7 @@ export interface InboxStore {
   markRead(id: number): Promise<void>;
   markAllRead(): Promise<void>;
   clearChange(id: number): Promise<void>;         // after Undo
+  hide(ids: number[]): Promise<void>;             // mark as not job-related (kept so it isn't fetched again)
 }
 
 function fromRow(r: Record<string, any>): InboxEmail {
@@ -98,7 +99,9 @@ export function pgInboxStore(pool: pg.Pool, userId: number): InboxStore {
       }
     },
     async list() {
-      const { rows } = await pool.query(`${SELECT} WHERE e.user_id = $1 AND e.category <> 'ignored' ORDER BY e.received_at DESC LIMIT 500`, [userId]);
+      const { rows } = await pool.query(`${SELECT} WHERE e.user_id = $1 AND e.category <> 'ignored'
+          AND NOT (e.category = 'other' AND e.sorted_by = 'none')  -- unsure emails saved before this rule
+        ORDER BY e.received_at DESC LIMIT 500`, [userId]);
       return rows.map(fromRow);
     },
     async get(id) {
@@ -110,6 +113,9 @@ export function pgInboxStore(pool: pg.Pool, userId: number): InboxStore {
     },
     async markAllRead() {
       await pool.query("UPDATE emails SET is_read = true WHERE user_id = $1 AND NOT is_read", [userId]);
+    },
+    async hide(ids) {
+      if (ids.length) await pool.query("UPDATE emails SET category = 'ignored' WHERE user_id = $1 AND id = ANY($2)", [userId, ids]);
     },
     async clearChange(id) {
       await pool.query("UPDATE emails SET status_from = NULL, status_to = NULL WHERE user_id = $1 AND id = $2", [userId, id]);
@@ -161,6 +167,7 @@ export interface SyncResult {
   added: number;
   moved: { company: string; title: string; from: Status; to: Status }[];
   sortedByAI: number;
+  hidden: number; // old non-job emails removed from the Inbox
 }
 
 export async function syncInbox(d: SyncDeps): Promise<SyncResult> {
@@ -173,6 +180,11 @@ export async function syncInbox(d: SyncDeps): Promise<SyncResult> {
     if (err instanceof GmailError && err.revoked) await d.inbox.deleteAccount(); // access removed in Google: forget it
     throw err;
   }
+  // Clean-up: emails saved under older, looser rules that don't look job-related get hidden
+  // (e.g. "Friendly reminder: 50% off pizzas"). Ones that changed an application are kept.
+  const junk = (await d.inbox.list()).filter((e) => !e.statusChange && !looksJobRelated(e));
+  await d.inbox.hide(junk.map((e) => e.id));
+
   const gmail = gmailClient(access, d.fetchFn);
   const ids = await gmail.listIds(100);
   const known = await d.inbox.knownIds(ids);
@@ -180,7 +192,8 @@ export async function syncInbox(d: SyncDeps): Promise<SyncResult> {
   const messages: GmailMessage[] = await mapLimit(fresh, 5, (id) => gmail.message(id));
 
   // 1. Sort: rules first; the rest go to AI in one request (one AI use), if allowed.
-  const categories: (Category | "ignored" | null)[] = messages.map((m) => classifyByRules(m));
+  //    Emails with no sign of a job search are dropped right away (never shown, never sent to AI).
+  const categories: (Category | "ignored" | null)[] = messages.map((m) => classifyByRules(m) ?? (looksJobRelated(m) ? null : "ignored"));
   const sortedBy: InboxEmail["sortedBy"][] = categories.map((c) => (c ? "rule" : "none"));
   const unsure = messages.map((m, i) => ({ m, i })).filter(({ i }) => !categories[i]);
   let sortedByAI = 0;
@@ -190,9 +203,12 @@ export async function syncInbox(d: SyncDeps): Promise<SyncResult> {
       unsure.forEach(({ i }, k) => { categories[i] = labels[k]; sortedBy[i] = "ai"; });
       sortedByAI = unsure.length;
     } catch {
-      // AI failed: those emails just go to "other"
+      // AI failed: handled below
     }
   }
+  // Still unsure (no AI, daily limit reached, or AI failed): keep it out of the Inbox.
+  // Better to miss an unclear email than to show personal mail.
+  categories.forEach((c, i) => { if (!c) categories[i] = "ignored"; });
 
   // 2. Oldest first, so a later rejection wins over an earlier interview invite.
   let apps = await d.applications.list();
@@ -222,5 +238,5 @@ export async function syncInbox(d: SyncDeps): Promise<SyncResult> {
   }
   await d.inbox.insert(rows);
   await d.inbox.markSynced();
-  return { added: rows.filter((r) => r.category !== "ignored").length, moved, sortedByAI };
+  return { added: rows.filter((r) => r.category !== "ignored").length, moved, sortedByAI, hidden: junk.length };
 }

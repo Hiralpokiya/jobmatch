@@ -172,7 +172,7 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
 
   // inbox (sample data, nothing is read from anyone's email)
   if (p === "/api/inbox" && method === "GET") return ok({ googleReady: true, connected: inboxConnected, email: inboxConnected ? "alex.rivera@example.com" : null, lastSyncAt: inboxConnected ? hoursAgo(0.05) : null, emails: inboxConnected ? inbox : [] });
-  if (p === "/api/inbox/sync") return ok({ added: 0, moved: [], sortedByAI: 0 });
+  if (p === "/api/inbox/sync") return ok({ added: 0, moved: [], sortedByAI: 0, hidden: 0 });
   if (p === "/api/inbox/read-all") { inbox = inbox.map((e) => ({ ...e, isRead: true })); return ok({ ok: true }); }
   if (/^\/api\/inbox\/\d+\/read$/.test(p)) { const id = Number(p.split("/")[3]); inbox = inbox.map((e) => (e.id === id ? { ...e, isRead: true } : e)); return ok({ ok: true }); }
   if (/^\/api\/inbox\/\d+\/undo$/.test(p)) {
