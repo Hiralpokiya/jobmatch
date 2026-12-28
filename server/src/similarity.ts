@@ -1,4 +1,5 @@
-export function cosine(a: number[], b: number[]): number {
+// Works on plain arrays and Float32Arrays (how embeddings are kept in memory).
+export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
   if (a.length !== b.length) throw new Error("vectors must be the same length");
 
   let dot = 0;

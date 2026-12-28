@@ -14,9 +14,9 @@
 import { readFile } from "node:fs/promises";
 import express, { type Router } from "express";
 import { collect, type Company } from "./collect.js";
-import { buildMatches, optionsKey, parseFilterOptions, DEFAULT_OPTIONS, type FilterOptions, type MatchesResponse, type Stage } from "./matches.js";
+import { buildMatches, optionsKey, parseFilterOptions, parseSort, sortMatches, DEFAULT_OPTIONS, type FilterOptions, type MatchesResponse, type Stage } from "./matches.js";
 import type { Job } from "./models.js";
-import { openAIEmbed, pgEmbedCache } from "./embeddings.js";
+import { knownVectors, openAIEmbed, pgEmbedCache, warmVectors } from "./embeddings.js";
 import { rankMatches } from "./rank.js";
 import { fitForScore } from "./fit.js";
 import { scorePastedJob, type PastedJob, type ScoreResult } from "./score.js";
@@ -67,6 +67,9 @@ let sharedPool: ReturnType<typeof createPool> | null = null;
 const pool = () => (sharedPool ??= createPool());
 const jobStore = () => layeredJobStore(pgJobStore(pool()));
 export const liveEmbed = (apiKey: string) => openAIEmbed(apiKey, fetch, pgEmbedCache(pool()));
+// The text a job is scored on: title + the start of the description (the role and requirements are near
+// the top; shorter text = cheaper and faster to score thousands of jobs).
+const jobText = (j: Job) => `${j.title}\n${j.description.slice(0, 3000)}`;
 
 // Downloads every job board + Adzuna (10-60 s), keeps the result in memory and saves it to the database.
 function collectNow(): Promise<Collected> {
@@ -135,15 +138,20 @@ export const liveLoader: Loader = async (options, fresh, resume) => {
     result.errors.push("Upload a resume to see match scores");
     return result;
   }
-  // OpenAI takes a limited amount of text per request; past ~400 jobs we'd go over it (and it costs more).
-  const MAX_TO_SCORE = 400;
-  if (result.matches.length > MAX_TO_SCORE) {
-    result.errors.push(`Match labels skipped: ${result.matches.length} jobs is too many to score. Turn a rule back on to see them`);
-    return result;
-  }
-  const jobTexts = new Map(jobs.map((j) => [`${j.source}:${j.externalId}`, `${j.title}\n${j.description}`]));
+  // Every job gets a match score. Job embeddings come only from what's already scored (memory or database),
+  // so this never waits for OpenAI; the rest are scored in the background and show up on the next load.
+  const jobTexts = new Map(jobs.map((j) => [`${j.source}:${j.externalId}`, jobText(j)]));
   try {
-    result.matches = await rankMatches(result.matches, jobTexts, resume, liveEmbed(apiKey));
+    const store = pgEmbedCache(pool());
+    let pending = 0;
+    result.matches = await rankMatches(result.matches, jobTexts, resume, liveEmbed(apiKey), async (texts) => {
+      const vectors = await knownVectors(texts, store);
+      const missing = texts.filter((_, i) => !vectors[i]);
+      pending = missing.length;
+      if (missing.length) void warmVectors(apiKey, missing, store).catch((err) => console.warn(`Background scoring stopped: ${(err as Error).message}`));
+      return vectors;
+    });
+    result.pendingScores = pending;
     result.scored = true;
   } catch (err) {
     result.errors.push(`Scoring skipped: ${(err as Error).message}`);
@@ -346,7 +354,9 @@ export function createApp(deps: AppDeps = {}) {
     const key = `${user.id}|${optionsKey(options)}`;
     if (fresh) cache.clear(); // new jobs for everyone
     let hit = cache.get(key);
-    if (!hit || Date.now() - hit.at > TEN_MINUTES) {
+    // Results with scores still coming in are kept only 1 minute, so new labels show up soon.
+    const maxAge = hit?.data.pendingScores ? 60_000 : TEN_MINUTES;
+    if (!hit || Date.now() - hit.at > maxAge) {
       const resume = await activeResumeText(resumesFor(user.id)).catch(() => null);
       hit = { data: await load(options, fresh, resume), at: Date.now() };
       if (cache.size >= 200) cache.delete(cache.keys().next().value!); // drop the oldest entry
@@ -358,8 +368,13 @@ export function createApp(deps: AppDeps = {}) {
 
   app.get("/api/matches", async (req, res) => {
     try {
-      const { allJobs: _all, ...data } = await getData(userOf(res), parseFilterOptions(req.query), req.query.refresh === "1");
-      res.json(data); // everything except the big all-jobs list
+      const { allJobs: _all, matches, ...data } = await getData(userOf(res), parseFilterOptions(req.query), req.query.refresh === "1");
+      // One page of jobs (?page=1&pageSize=10&sort=strongNew), sorted on the server. Without pageSize: all of them.
+      const sorted = sortMatches(matches, parseSort(req.query.sort));
+      const size = Math.min(100, Math.max(1, Number.parseInt(String(req.query.pageSize ?? ""), 10) || sorted.length || 1));
+      const pages = Math.max(1, Math.ceil(sorted.length / size));
+      const page = Math.min(pages, Math.max(1, Number.parseInt(String(req.query.page ?? "1"), 10) || 1));
+      res.json({ ...data, matches: sorted.slice((page - 1) * size, page * size), total: sorted.length, page, pageSize: size });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }

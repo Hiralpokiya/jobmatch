@@ -5,7 +5,8 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import type pg from "pg";
 
-export type EmbedFn = (texts: string[]) => Promise<number[][]>;
+export type Vector = ArrayLike<number>;
+export type EmbedFn = (texts: string[]) => Promise<Vector[]>;
 
 const MODEL = "text-embedding-3-small";
 const MAX_CHARS = 8000; // keep each text well under the model's input limit
@@ -59,33 +60,81 @@ export function fileEmbedCache(file = new URL("../.cache/embeddings.json", impor
 }
 
 // In-memory layer shared by every request (the server keeps it until it restarts).
-const memory = new Map<string, number[]>();
+// Float32Array: 4 bytes per number instead of 8+, so 6,500 jobs x 1,536 numbers fit in ~40 MB.
+const memory = new Map<string, Float32Array>();
+
+// One OpenAI request, retried when OpenAI says "slow down" (HTTP 429), as it will while scoring thousands of jobs.
+async function requestEmbeddings(apiKey: string, input: string[], fetchFn: typeof fetch): Promise<number[][]> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetchFn("https://api.openai.com/v1/embeddings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model: MODEL, input }),
+    });
+    if (res.status === 429 && attempt < 6) {
+      const wait = Number(res.headers.get("retry-after")) * 1000 || 5000 * 2 ** attempt;
+      await new Promise((r) => setTimeout(r, Math.min(wait, 60_000)));
+      continue;
+    }
+    if (!res.ok) throw new Error(`OpenAI embeddings: HTTP ${res.status}`);
+    const body = (await res.json()) as { data: { embedding: number[]; index: number }[] };
+    const out: number[][] = new Array(input.length);
+    for (const item of body.data) out[item.index] = item.embedding;
+    return out;
+  }
+}
+
+// Loads what the long-term store has for these hashes into memory.
+async function fromStore(store: EmbedCache, hashes: string[]) {
+  const notInMemory = [...new Set(hashes.filter((h) => !memory.has(h)))];
+  for (let i = 0; i < notInMemory.length; i += 1000) {
+    const stored = await store.get(notInMemory.slice(i, i + 1000)).catch(() => new Map<string, number[]>());
+    for (const [h, v] of stored) memory.set(h, Float32Array.from(v));
+  }
+}
+
+// Embeddings already known (memory or database) — never calls OpenAI, so it's always fast.
+// Texts not scored yet come back as null.
+export async function knownVectors(texts: string[], store: EmbedCache): Promise<(Float32Array | null)[]> {
+  const hashes = texts.map((t) => textHash(t.slice(0, MAX_CHARS)));
+  await fromStore(store, hashes);
+  return hashes.map((h) => memory.get(h) ?? null);
+}
+
+// Scores texts that have no embedding yet, in the background, 100 at a time (one run at a time).
+let warming: Promise<void> | null = null;
+export function warmVectors(apiKey: string, texts: string[], store: EmbedCache, fetchFn: typeof fetch = fetch): Promise<void> {
+  if (warming) return warming;
+  warming = (async () => {
+    const clipped = [...new Map(texts.map((t) => t.slice(0, MAX_CHARS)).map((t) => [textHash(t), t])).entries()];
+    await fromStore(store, clipped.map(([h]) => h));
+    const missing = clipped.filter(([h]) => !memory.has(h));
+    if (!missing.length) return;
+    const started = Date.now();
+    for (let i = 0; i < missing.length; i += BATCH) {
+      const batch = missing.slice(i, i + BATCH);
+      const vectors = await requestEmbeddings(apiKey, batch.map(([, t]) => t), fetchFn);
+      const fresh: [string, number[]][] = batch.map(([h], k) => [h, vectors[k]]);
+      for (const [h, v] of fresh) memory.set(h, Float32Array.from(v));
+      await store.put(fresh).catch((err) => console.warn(`Couldn't save embeddings: ${(err as Error).message}`));
+    }
+    console.log(`Scored ${missing.length} jobs in the background in ${((Date.now() - started) / 1000).toFixed(0)}s`);
+  })().finally(() => { warming = null; });
+  return warming;
+}
 
 export function openAIEmbed(apiKey: string, fetchFn: typeof fetch = fetch, store: EmbedCache = fileEmbedCache()): EmbedFn {
   return async (texts) => {
     const clipped = texts.map((t) => t.slice(0, MAX_CHARS));
     const hashes = clipped.map(textHash);
-
-    // 1. memory, 2. long-term store
-    const notInMemory = [...new Set(hashes.filter((h) => !memory.has(h)))];
-    if (notInMemory.length) {
-      const stored = await store.get(notInMemory).catch(() => new Map<string, number[]>());
-      for (const [h, v] of stored) memory.set(h, v);
-    }
-
+    await fromStore(store, hashes); // 1. memory, 2. long-term store
     // 3. OpenAI, only for texts never embedded before
     const missing = [...new Map(clipped.map((t, i) => [hashes[i], t])).entries()].filter(([h]) => !memory.has(h));
     for (let i = 0; i < missing.length; i += BATCH) {
       const batch = missing.slice(i, i + BATCH);
-      const res = await fetchFn("https://api.openai.com/v1/embeddings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({ model: MODEL, input: batch.map(([, t]) => t) }),
-      });
-      if (!res.ok) throw new Error(`OpenAI embeddings: HTTP ${res.status}`);
-      const body = (await res.json()) as { data: { embedding: number[]; index: number }[] };
-      const fresh: [string, number[]][] = body.data.map((item) => [batch[item.index][0], item.embedding]);
-      for (const [h, v] of fresh) memory.set(h, v);
+      const vectors = await requestEmbeddings(apiKey, batch.map(([, t]) => t), fetchFn);
+      const fresh: [string, number[]][] = batch.map(([h], k) => [h, vectors[k]]);
+      for (const [h, v] of fresh) memory.set(h, Float32Array.from(v));
       await store.put(fresh).catch((err) => console.warn(`Couldn't save embeddings: ${(err as Error).message}`));
     }
     return hashes.map((h) => memory.get(h)!);

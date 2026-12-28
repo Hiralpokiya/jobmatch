@@ -229,7 +229,7 @@ export default function App({ user, onSignOut }: AppProps) {
         <header className="header">
           <div>
             <h1>Today's matches</h1>
-            <p>Entry-level software and data roles in the US. Every job shows why it made the list.</p>
+            
             {data?.updatedAt && <p className="muted updated">Jobs updated {updatedLabel(data.updatedAt)}</p>}
           </div>
           <button type="button" className="btn btn-primary" onClick={runCollector} disabled={loading}>

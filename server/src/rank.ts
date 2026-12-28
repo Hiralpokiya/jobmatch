@@ -4,7 +4,7 @@
 //   skills     (40%): how many of the tools the job names are actually on your resume
 // so a job that "sounds" like you but needs a stack you don't have can't come out on top.
 import { cosine } from "./similarity.js";
-import type { EmbedFn } from "./embeddings.js";
+import type { EmbedFn, Vector } from "./embeddings.js";
 import type { Match } from "./matches.js";
 import { fitLabels } from "./fit.js";
 import { keywordReport } from "./keywords.js";
@@ -17,16 +17,28 @@ export async function rankMatches(
   jobTexts: Map<string, string>, // match id -> "title + description"
   resume: string,
   embed: EmbedFn,
+  // Optional: where job embeddings come from. Lets the server use only the ones already scored
+  // (null = still being scored in the background) so a page never waits for OpenAI.
+  jobVectors?: (texts: string[]) => Promise<(Vector | null)[]>,
 ): Promise<Match[]> {
   if (matches.length === 0) return matches;
   const texts = matches.map((m) => jobTexts.get(m.id) ?? m.title);
-  const [resumeVec, ...jobVecs] = await embed([resume, ...texts]);
-  const similarity = jobVecs.map((v) => cosine(resumeVec, v));
+  let resumeVec: Vector;
+  let jobVecs: (Vector | null)[];
+  if (jobVectors) {
+    [resumeVec] = await embed([resume]);
+    jobVecs = await jobVectors(texts);
+  } else {
+    [resumeVec, ...jobVecs] = await embed([resume, ...texts]);
+  }
+  const similarity = jobVecs.map((v) => (v ? cosine(resumeVec, v) : null));
 
   // Similarity values bunch together (e.g. 0.42-0.55), so spread them over 0..1 within today's list.
-  const lo = Math.min(...similarity);
-  const hi = Math.max(...similarity);
-  const spread = (s: number) => (hi > lo ? (s - lo) / (hi - lo) : 0.5);
+  // (A loop, not Math.min(...array): spreading 6,000+ values into a call can overflow the stack.)
+  let lo = Infinity, hi = -Infinity;
+  for (const s of similarity) if (s !== null) { if (s < lo) lo = s; if (s > hi) hi = s; }
+  // Not scored yet: assume the middle, so the job is judged on skills for now.
+  const spread = (s: number | null) => (s === null ? 0.5 : hi > lo ? (s - lo) / (hi - lo) : 0.5);
 
   const scored = matches.map((m, i) => {
     const report = keywordReport(resume, texts[i]);
@@ -36,7 +48,7 @@ export async function rankMatches(
     return {
       ...m,
       score: Number(score.toFixed(3)),
-      similarity: Number(similarity[i].toFixed(3)),
+      similarity: similarity[i] === null ? undefined : Number(similarity[i]!.toFixed(3)),
       skills: { matched: report.matched.length, total, missing: report.missing },
     };
   });

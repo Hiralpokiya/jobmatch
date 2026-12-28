@@ -5,7 +5,9 @@ import { ROLE_CATEGORIES, type RoleCategory } from "./roles.js";
 
 // Everything picked in the filter row. These rules can be switched off:
 //   clearance + sponsorship together = the "Sponsorship" dropdown ("Needs sponsorship" keeps both on)
-export const SWITCHABLE: Rule[] = ["clearance", "sponsorship"];
+// Rules a filter can switch off ("Any"): put the rule in options.off and it isn't applied.
+// "posted" has its own "All time" choice (postedWithinHours = null), so it's not listed here.
+export const SWITCHABLE: Rule[] = ["level", "location", "worktype", "role", "clearance", "sponsorship"];
 export interface FilterOptions {
   levels: Level[];
   countries: string[];
@@ -91,6 +93,26 @@ export interface MatchesResponse {
   filters: FilterOptions; // the rules these results were built with
   countryCounts: { name: string; count: number }[]; // every country in today's jobs, for the dropdown
   roleCounts: { name: string; count: number }[];    // jobs per role category, for the dropdown
+  total?: number;        // how many jobs match (when `matches` is one page of them)
+  page?: number;
+  pageSize?: number;
+  pendingScores?: number; // jobs whose match score is still being worked out in the background
+}
+
+// How the job list is ordered (done on the server so pages are consistent).
+//   fit       = best fit first (the ranking order)
+//   strongNew = Strong, then Good, then Possible; newest first inside each group
+//   newest    = newest first, whatever the match
+export type Sort = "fit" | "strongNew" | "newest";
+export const parseSort = (v: unknown): Sort => (v === "fit" || v === "newest" ? v : "strongNew");
+const FIT_RANK = { strong: 0, good: 1, possible: 2 } as const;
+
+export function sortMatches(matches: Match[], sort: Sort): Match[] {
+  if (sort === "fit") return matches;
+  const time = (m: Match) => (m.postedAt ? new Date(m.postedAt).getTime() : -Infinity);
+  const rank = (m: Match) => (m.fit ? FIT_RANK[m.fit] : 3);
+  // Jobs without a date go last; ties keep their best-fit order (sort is stable).
+  return [...matches].sort((a, b) => (sort === "strongNew" ? rank(a) - rank(b) : 0) || time(b) - time(a));
 }
 
 // Same company + same title = the same job posted in several cities.
