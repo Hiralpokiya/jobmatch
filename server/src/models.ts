@@ -1,7 +1,7 @@
 // Every job source is converted ("normalized") into this one shape.
 // The rest of the app only ever sees a Job, never Greenhouse/Lever/Ashby JSON.
 export interface Job {
-  source: "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "workable" | "adzuna" | "simplify";
+  source: "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "workable" | "adzuna" | "simplify" | "workday";
   externalId: string;
   company: string;
   title: string;

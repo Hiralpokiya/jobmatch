@@ -149,7 +149,8 @@ async function gatherLists(companies: Company[]): Promise<{ jobs: Job[]; discove
   // Same posting on both lists: keep one.
   const unique = [...new Map(jobs.map((j) => [j.url, j])).values()];
   const max = Number(process.env.DISCOVER_MAX_COMPANIES ?? 120);
-  return { jobs: unique, discovered: max > 0 ? discoverBoards(entries, companies, max) : [], errors };
+  const workdayMax = Number(process.env.DISCOVER_WORKDAY_MAX ?? 60);
+  return { jobs: unique, discovered: max > 0 || workdayMax > 0 ? discoverBoards(entries, companies, Math.max(0, max), Math.max(0, workdayMax)) : [], errors };
 }
 
 // Loads the saved collection into memory (called once at startup, and on the first request).

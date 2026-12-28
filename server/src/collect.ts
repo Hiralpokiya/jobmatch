@@ -7,12 +7,13 @@ import * as lever from "./sources/lever.js";
 import * as ashby from "./sources/ashby.js";
 import * as smartrecruiters from "./sources/smartrecruiters.js";
 import * as workable from "./sources/workable.js";
+import * as workday from "./sources/workday.js";
 import { evaluate } from "./filters.js";
 import { mapLimit } from "./limit.js";
 
 export interface Company {
   name: string;
-  ats: "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "workable";
+  ats: "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "workable" | "workday";
   board: string;
   discovered?: boolean; // found through the SimplifyJobs lists (not in companies.json)
 }
@@ -27,6 +28,7 @@ const FETCHERS: Record<Company["ats"], Fetcher> = {
   ashby: ashby.fetchJobs,
   smartrecruiters: smartrecruiters.fetchJobs,
   workable: workable.fetchJobs,
+  workday: workday.fetchJobs,
 };
 
 const BOARDS_AT_ONCE = 8; // fetch 8 company boards at the same time instead of one by one

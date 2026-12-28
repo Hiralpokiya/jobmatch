@@ -8,6 +8,7 @@
 //      ("auto-discovered"), which then brings their full job boards with descriptions.
 import type { Job } from "../models.js";
 import type { Company } from "../collect.js";
+import { workdayFromUrl } from "./workday.js";
 
 export interface ListSource {
   name: string;
@@ -75,7 +76,9 @@ export function toJobs(entries: SimplifyEntry[], list: ListSource): Job[] {
 }
 
 // "https://job-boards.greenhouse.io/torcrobotics/jobs/849" -> greenhouse "torcrobotics", job "849"
-export function atsFromUrl(raw: string): { ats: "greenhouse" | "lever" | "ashby"; board: string; jobId: string | null } | null {
+export function atsFromUrl(raw: string): { ats: "greenhouse" | "lever" | "ashby" | "workday"; board: string; jobId: string | null } | null {
+  const wd = workdayFromUrl(raw);
+  if (wd) return { ats: "workday", ...wd };
   let u: URL;
   try {
     u = new URL(raw);
@@ -98,7 +101,8 @@ export function atsFromUrl(raw: string): { ats: "greenhouse" | "lever" | "ashby"
 }
 
 // Companies on Greenhouse/Lever/Ashby that posted on the lists, newest first, not already in our list.
-export function discoverBoards(entries: SimplifyEntry[], known: Company[], max = 120): Company[] {
+// Workday sites are slower to read (one call per job for details), so they have their own, smaller cap.
+export function discoverBoards(entries: SimplifyEntry[], known: Company[], max = 120, workdayMax = 60): Company[] {
   const have = new Set(known.map((c) => `${c.ats}:${c.board.toLowerCase()}`));
   const found = new Map<string, Company & { latest: number }>();
   for (const e of entries) {
@@ -110,7 +114,11 @@ export function discoverBoards(entries: SimplifyEntry[], known: Company[], max =
     const prev = found.get(key);
     if (!prev || latest > prev.latest) found.set(key, { name: e.company_name.trim(), ats: a.ats, board: a.board, discovered: true, latest });
   }
-  return [...found.values()].sort((x, y) => y.latest - x.latest).slice(0, max).map(({ latest: _l, ...c }) => c);
+  const newest = [...found.values()].sort((x, y) => y.latest - x.latest);
+  return [
+    ...newest.filter((c) => c.ats !== "workday").slice(0, max),
+    ...newest.filter((c) => c.ats === "workday").slice(0, workdayMax),
+  ].map(({ latest: _l, ...c }) => c);
 }
 
 export async function fetchList(list: ListSource, fetchFn: typeof fetch = fetch): Promise<SimplifyEntry[]> {

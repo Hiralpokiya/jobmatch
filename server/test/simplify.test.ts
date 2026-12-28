@@ -39,7 +39,8 @@ describe("SimplifyJobs lists", () => {
     expect(atsFromUrl("https://jobs.lever.co/whoop/3b167cf6-a220/apply")).toEqual({ ats: "lever", board: "whoop", jobId: "3b167cf6-a220" });
     expect(atsFromUrl("https://jobs.ashbyhq.com/Ramp/abc-123")).toEqual({ ats: "ashby", board: "ramp", jobId: "abc-123" });
     expect(atsFromUrl("https://job-boards.eu.greenhouse.io/agency/jobs/1")).toBeNull();   // EU region: different API
-    expect(atsFromUrl("https://acme.wd1.myworkdayjobs.com/x")).toBeNull();
+    expect(atsFromUrl("https://acme.wd1.myworkdayjobs.com/en-US/Careers/job/Austin-TX/Software-Engineer_R1")).toEqual({ ats: "workday", board: "acme.wd1/Careers", jobId: "Software-Engineer_R1" });
+    expect(atsFromUrl("https://acme.icims.com/jobs/1")).toBeNull();
   });
 
   it("discovers new companies, newest first, skipping ones we already collect", () => {
