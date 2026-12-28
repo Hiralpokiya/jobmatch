@@ -93,7 +93,9 @@ export function summarizeErrors(errors: string[]): string[] {
       continue;
     }
     const problem = e.slice(at + 2).replace(/^(Greenhouse|Lever|Ashby|SmartRecruiters|Workable) [^:]+: /, "");
-    byProblem.set(problem, [...(byProblem.get(problem) ?? []), e.slice(0, at)]);
+    const names = byProblem.get(problem) ?? [];
+    if (!names.includes(e.slice(0, at))) names.push(e.slice(0, at)); // one company, several career sites
+    byProblem.set(problem, names);
   }
   const lines = [...byProblem].map(([problem, names]) => {
     const label = MEANING[problem] ? `${problem} (${MEANING[problem]})` : problem;

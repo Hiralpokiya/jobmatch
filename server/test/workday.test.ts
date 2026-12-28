@@ -110,7 +110,7 @@ describe("Workday", () => {
 
   it("summarizes the same error across many companies in one line", () => {
     expect(summarizeErrors([
-      "Plexus: HTTP 429", "SOTI: HTTP 429", "Genentech: HTTP 429", "Intel: HTTP 429",
+      "Plexus: HTTP 429", "SOTI: HTTP 429", "Plexus: HTTP 429", "Genentech: HTTP 429", "Intel: HTTP 429",
       "Acme: Greenhouse acme: HTTP 404", "New grad roles (SimplifyJobs): HTTP 503", "Adzuna limit reached",
     ])).toEqual([
       "4 companies: HTTP 429 (too many requests), e.g. Plexus, SOTI, Genentech",

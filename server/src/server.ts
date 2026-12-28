@@ -162,6 +162,7 @@ function collectNow(): Promise<Collected> {
     const jobs = [...boards.jobs, ...adzuna.jobs, ...fromLists];
     compactJobs(jobs, previous);
     const errors = summarizeErrors([...boards.errors, ...adzuna.errors, ...lists.errors]);
+    if (errors.length) console.log(`Skipped: ${errors.join("; ")}`);
     console.log(`Lists: ${lists.jobs.length} open jobs (${fromLists.length} kept), ${lists.discovered.length} companies auto-discovered`);
     console.log(`Memory after collecting: ${memoryNote()}`);
     // Safety net: if the job boards were unreachable (network trouble), this run finds far fewer jobs.
@@ -270,7 +271,8 @@ export const liveLoader: Loader = async (options, fresh, resume) => {
   let base = filtered.get(key);
   if (!base) {
     if (filtered.size >= 50) filtered.clear();
-    base = buildMatches(jobs, collected.companies, [...collected.errors], options);
+    // Companies the collector couldn't read are for the logs, not the Jobs page (see collectNow).
+    base = buildMatches(jobs, collected.companies, [], options);
     base.searches = collected.searches;
     filtered.set(key, base);
   }
