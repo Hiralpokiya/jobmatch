@@ -1,0 +1,40 @@
+# Render "Blueprint": tells Render how to build and run JobMatch.
+# Render -> New -> Blueprint -> pick this repo. It asks for the values marked "sync: false".
+services:
+  - type: web
+    name: jobmatch
+    runtime: node
+    plan: free                  # sleeps after 15 min idle; first visit then takes ~30-50 s
+    region: oregon
+    buildCommand: cd web && npm ci && npm run build && cd ../server && npm ci --include=dev
+    startCommand: cd server && npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: HOST
+        value: 0.0.0.0
+      - key: TRUST_PROXY
+        value: "1"
+      - key: WEB_DIST
+        value: ../web/dist
+      - key: DATABASE_URL          # from Neon, ends with ?sslmode=require
+        sync: false
+      - key: ALLOWED_EMAILS        # who may sign in, comma-separated
+        sync: false
+      - key: AI_UNLIMITED_EMAILS
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ADZUNA_APP_ID
+        sync: false
+      - key: ADZUNA_APP_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI   # https://YOUR-APP.onrender.com/api/auth/google/callback
+        sync: false
+      - key: TOKEN_ENCRYPTION_KEY  # 64 hex characters; keeps Gmail tokens readable after restarts
+        generateValue: true

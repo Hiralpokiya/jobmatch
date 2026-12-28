@@ -184,6 +184,9 @@ export function createApp(deps: AppDeps = {}) {
   const aiLimits = deps.aiLimits ?? aiLimitConfig();
 
   const app = express();
+  // Behind a hosting proxy (Render), trust its X-Forwarded-* headers so req.secure (Secure cookies)
+  // and req.ip (sign-in rate limit) are right. Off locally, where there's no proxy.
+  if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
   app.use(express.json());
 
   // Match results per person and filter set (ranking depends on each person's resume), kept 10 minutes.
@@ -382,6 +385,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   } finally {
     await migrationPool.end();
   }
-  // 127.0.0.1 = only this computer can connect (your profile has your phone and email).
-  app.listen(port, "127.0.0.1", () => console.log(`API on http://localhost:${port}`));
+  // Hosted: also serve the built web app from this server, so the site and API share one address
+  // (sign-in cookies just work). Any path that isn't /api/... gets index.html (the React app routes it).
+  if (process.env.WEB_DIST) {
+    const dist = new URL(process.env.WEB_DIST, `file://${process.cwd()}/`).pathname;
+    app.use(express.static(dist, { index: false, maxAge: "1h" }));
+    app.get(/^\/(?!api\/|health$).*/, (_req, res) => res.sendFile(`${dist.replace(/\/$/, "")}/index.html`));
+  }
+  // Locally 127.0.0.1 = only this computer can connect. Hosted, HOST=0.0.0.0 so the host's proxy can reach it.
+  const host = process.env.HOST ?? "127.0.0.1";
+  app.listen(port, host, () => console.log(`API on http://${host === "0.0.0.0" ? "localhost" : host}:${port}`));
 }

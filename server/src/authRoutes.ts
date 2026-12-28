@@ -43,14 +43,24 @@ export function requireUser(currentUser: CurrentUser) {
 
 export const userOf = (res: Response): User => res.locals.user as User;
 
+// ALLOWED_EMAILS=a@x.com,b@y.com -> only these people can create an account or sign in
+// (for a private test deployment). Empty = anyone can sign up.
+export function allowedEmails(env = process.env): Set<string> | null {
+  const list = (env.ALLOWED_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  return list.length ? new Set(list) : null;
+}
+const NOT_INVITED = "This JobMatch is private for now. Ask the owner to add your email.";
+
 export interface AuthDeps {
+  allowed?: Set<string> | null;
   users: UserStore;
   currentUser: CurrentUser;
   google: GoogleConfig | null;
   fetchFn?: typeof fetch; // tests fake Google
 }
 
-export function authRouter({ users, currentUser, google, fetchFn = fetch }: AuthDeps) {
+export function authRouter({ users, currentUser, google, fetchFn = fetch, allowed = allowedEmails() }: AuthDeps) {
+  const invited = (email: string) => !allowed || allowed.has(email);
   const router = Router();
   const limiter = failureLimiter();
   const secure = (req: Request) => req.secure;
@@ -74,6 +84,7 @@ export function authRouter({ users, currentUser, google, fetchFn = fetch }: Auth
     const email = cleanEmail(req.body?.email);
     const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 100) : "";
     if (!email) return void res.status(400).json({ error: "Enter a valid email address." });
+    if (!invited(email)) return void res.status(403).json({ error: NOT_INVITED });
     const problem = passwordProblem(req.body?.password);
     if (problem) return void res.status(400).json({ error: problem });
     try {
@@ -92,6 +103,7 @@ export function authRouter({ users, currentUser, google, fetchFn = fetch }: Auth
     const key = `${email}|${req.ip}`;
     if (!email || !password) return void res.status(400).json({ error: "Enter your email and password." });
     if (limiter.blocked(key)) return void res.status(429).json({ error: "Too many tries. Wait 15 minutes and try again." });
+    if (!invited(email)) return void res.status(403).json({ error: NOT_INVITED });
     try {
       const found = await users.byEmail(email);
       // Same message whether the email or the password was wrong, so nobody can find out who has an account.
@@ -135,6 +147,7 @@ export function authRouter({ users, currentUser, google, fetchFn = fetch }: Auth
     if (!code || !state || state !== readCookie(req.header("cookie"), STATE_COOKIE)) return back("Google sign-in expired. Please try again.");
     try {
       const g = await googleProfileFromCode(google, code, fetchFn);
+      if (!invited(g.email)) return back(NOT_INVITED);
       let user = await users.byGoogle(g.sub);
       if (!user) {
         const existing = await users.byEmail(g.email);

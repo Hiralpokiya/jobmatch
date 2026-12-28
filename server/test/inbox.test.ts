@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { classifyByRules, companyCandidates, looksJobRelated, matchApplication, statusAfterEmail, type EmailHead } from "../src/emailRules.js";
 import { JOB_QUERY, parseFrom } from "../src/gmail.js";
-import { secretBox } from "../src/secretBox.js";
+import { keyFromSecret, secretBox } from "../src/secretBox.js";
 import { classifyWithAI, syncInbox, type InboxEmail, type InboxStore, type NewEmail } from "../src/inbox.js";
 import type { Application, ApplicationsStore, Status } from "../src/applications.js";
 import { createApp } from "../src/server.js";
@@ -103,6 +103,15 @@ describe("token encryption", () => {
     const parts = a.split("."); parts[3] = Buffer.from("x" + Buffer.from(parts[3], "base64").toString()).toString("base64");
     expect(() => box.open(parts.join("."))).toThrow();
     expect(() => secretBox(randomBytes(32)).open(a)).toThrow(); // wrong key
+  });
+});
+
+describe("encryption key from a host-generated secret", () => {
+  it("accepts 64 hex as-is and hashes anything else to 32 bytes", () => {
+    const hex = randomBytes(32).toString("hex");
+    expect(keyFromSecret(hex).equals(Buffer.from(hex, "hex"))).toBe(true);
+    expect(keyFromSecret("Render-made-SECRET+/=")).toHaveLength(32);
+    expect(keyFromSecret("same").equals(keyFromSecret("same"))).toBe(true);
   });
 });
 

@@ -2,7 +2,7 @@
 // AES-256-GCM: encrypted AND tamper-proof (changing one byte makes decrypt fail).
 // The 32-byte key lives in server/.cache/token.key (git-ignored, readable only by you),
 // so a copy of the database alone can't be used to read anyone's Gmail.
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
 export interface SecretBox {
@@ -29,10 +29,17 @@ export function secretBox(key: Buffer): SecretBox {
   };
 }
 
-// TOKEN_ENCRYPTION_KEY (64 hex characters) wins if set; otherwise a key is made once and kept in the file.
+// The 32-byte key from TOKEN_ENCRYPTION_KEY: 64 hex characters are used as-is; any other secret
+// (e.g. one a host generates) is turned into 32 bytes with SHA-256.
+export function keyFromSecret(secret: string): Buffer {
+  return /^[0-9a-f]{64}$/i.test(secret) ? Buffer.from(secret, "hex") : createHash("sha256").update(secret).digest();
+}
+
+// TOKEN_ENCRYPTION_KEY wins if set (needed when hosted: the disk is wiped on every deploy);
+// otherwise a key is made once and kept in the file.
 export async function loadSecretBox(file = new URL("../.cache/token.key", import.meta.url)): Promise<SecretBox> {
-  const fromEnv = process.env.TOKEN_ENCRYPTION_KEY;
-  if (fromEnv) return secretBox(Buffer.from(fromEnv, "hex"));
+  const fromEnv = process.env.TOKEN_ENCRYPTION_KEY?.trim();
+  if (fromEnv) return secretBox(keyFromSecret(fromEnv));
   let hex = (await readFile(file, "utf8").catch(() => "")).trim();
   if (!hex) {
     hex = randomBytes(32).toString("hex");

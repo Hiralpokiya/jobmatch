@@ -6,6 +6,8 @@ import {
 } from "../src/auth.js";
 import type { Application, ApplicationsStore } from "../src/applications.js";
 import { memoryAiUsage, memoryResumes } from "./helpers.js";
+import { authRouter } from "../src/authRoutes.js";
+import express from "express";
 
 // In-memory users + sessions with the same rules as the Postgres tables.
 function memoryUsers(): UserStore & { sessions: Map<string, number> } {
@@ -279,5 +281,21 @@ describe("daily AI limit", () => {
     const call = browser(setup({ aiPerDay: 0 }).app);
     await call("POST", "/api/auth/signup", { ...ADA, email: "boss@example.com" });
     expect((await call("POST", "/api/answers", { questions: ["Why us?"] })).status).toBe(200);
+  });
+});
+
+describe("private test deployment (ALLOWED_EMAILS)", () => {
+  function privateApp() {
+    const users = memoryUsers();
+    const app = express();
+    app.use(express.json());
+    app.use("/api/auth", authRouter({ users, currentUser: async () => null, google: null, allowed: new Set(["ada@example.com"]) }));
+    return app;
+  }
+  it("lets listed emails sign up and blocks everyone else", async () => {
+    const call = browser(privateApp() as unknown as ReturnType<typeof createApp>);
+    expect((await call("POST", "/api/auth/signup", { name: "X", email: "stranger@example.com", password: "password-123" })).status).toBe(403);
+    expect((await call("POST", "/api/auth/signup", ADA)).status).toBe(201);
+    expect((await call("POST", "/api/auth/login", { email: "stranger@example.com", password: "password-123" })).body.error).toMatch(/private/);
   });
 });
