@@ -104,6 +104,18 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
+  // Real app: fetch every job board again. Demo: there's no server, so explain where the jobs come from.
+  async function runCollector() {
+    if (import.meta.env.VITE_DEMO !== "true") return load(true);
+    setLoading(true);
+    await new Promise((r) => setTimeout(r, 900));
+    await load(false);
+    const when = data?.updatedAt ? new Date(data.updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "recently";
+    setApplyMsg(
+      `Demo: these jobs are a saved snapshot from ${when}. In the real app, Run collector fetches live postings from ${data?.companies ?? 37} company job boards${data?.searches ? ` and ${data.searches} Adzuna searches` : ""} (about 10 to 20 seconds).`,
+    );
+  }
+
   async function saveJob(match: Match) {
     try {
       await saveApplication(match, "saved");
@@ -219,7 +231,7 @@ export default function App() {
             <h1>Today's matches</h1>
             <p>Entry-level software and data roles in the US. Every job shows why it made the list.</p>
           </div>
-          <button type="button" className="btn btn-primary" onClick={() => load(true)} disabled={loading}>
+          <button type="button" className="btn btn-primary" onClick={runCollector} disabled={loading}>
             {loading ? "Collecting…" : "Run collector"}
           </button>
         </header>
