@@ -63,10 +63,11 @@ function fromRow(r: Record<string, any>): Application {
   };
 }
 
-export function pgStore(pool: pg.Pool): ApplicationsStore {
+// Every query includes "user_id = <you>", so one person can never see or change another's rows.
+export function pgStore(pool: pg.Pool, userId: number): ApplicationsStore {
   return {
     async list() {
-      const { rows } = await pool.query("SELECT * FROM applications ORDER BY updated_at DESC");
+      const { rows } = await pool.query("SELECT * FROM applications WHERE user_id = $1 ORDER BY updated_at DESC", [userId]);
       return rows.map(fromRow);
     },
 
@@ -76,10 +77,10 @@ export function pgStore(pool: pg.Pool): ApplicationsStore {
         // $1, $2 ... are placeholders. pg sends the values separately from the SQL,
         // so a job title like  '); DROP TABLE applications; --  is just text. Never build SQL with `${}`.
         const { rows } = await pool.query(
-          `INSERT INTO applications (company, title, url, source, external_id, status, referral_contact, notes, applied_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $6 = 'applied' THEN now() END)
+          `INSERT INTO applications (company, title, url, source, external_id, status, referral_contact, notes, applied_at, user_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $6 = 'applied' THEN now() END, $9)
            RETURNING *`,
-          [a.company, a.title, a.url, a.source ?? null, a.externalId ?? null, status, a.referralContact ?? null, a.notes ?? null],
+          [a.company, a.title, a.url, a.source ?? null, a.externalId ?? null, status, a.referralContact ?? null, a.notes ?? null, userId],
         );
         return fromRow(rows[0]);
       } catch (err) {
@@ -95,9 +96,9 @@ export function pgStore(pool: pg.Pool): ApplicationsStore {
             SET status = $2,
                 applied_at = CASE WHEN $2 = 'applied' THEN COALESCE(applied_at, now()) ELSE applied_at END,
                 updated_at = now()
-          WHERE id = $1
+          WHERE id = $1 AND user_id = $3
           RETURNING *`,
-        [id, status],
+        [id, status, userId],
       );
       return rows[0] ? fromRow(rows[0]) : null;
     },

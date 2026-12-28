@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createApp } from "../src/server.js";
+import { createApp, type Loader } from "../src/server.js";
+import { testDeps } from "./helpers.js";
 import { buildMatches } from "../src/matches.js";
 import type { Job } from "../src/models.js";
 
@@ -21,15 +22,15 @@ async function get(app: ReturnType<typeof createApp>, path: string) {
 
 describe("API", () => {
   it("GET /health", async () => {
-    expect((await get(createApp(), "/health")).body).toEqual({ ok: true });
+    expect((await get(createApp(testDeps()), "/health")).body).toEqual({ ok: true });
   });
 
   it("GET /api/matches returns funnel and matches, and caches", async () => {
     let calls = 0;
-    const app = createApp(async () => {
+    const app = createApp({ ...testDeps(), load: async () => {
       calls++;
       return buildMatches([job("Software Engineer I"), job("Senior Engineer"), job("Account Executive")], 1);
-    });
+    } });
     const { status, body } = await get(app, "/api/matches");
     expect(status).toBe(200);
     expect(body.funnel).toEqual({ collected: 3, passedLevelAndVisa: 2, eligible: 1 });
@@ -39,7 +40,7 @@ describe("API", () => {
   });
 
   it("returns 500 with a message when loading fails", async () => {
-    const app = createApp(async () => { throw new Error("boom"); });
+    const app = createApp({ ...testDeps(), load: async () => { throw new Error("boom"); } });
     const { status, body } = await get(app, "/api/matches");
     expect(status).toBe(500);
     expect(body.error).toBe("boom");
@@ -48,7 +49,7 @@ describe("API", () => {
 
 describe("GET /api/jobs", () => {
   const jobs = [job("Software Engineer, New Grad"), job("Senior Software Engineer"), job("Account Executive")];
-  const app = () => createApp(async () => buildMatches(jobs, 1));
+  const app = () => createApp({ ...testDeps(), load: async () => buildMatches(jobs, 1) });
 
   it("lists every job with its stage, and keeps allJobs out of /api/matches", async () => {
     const res = await get(app(), "/api/jobs?stage=all");
@@ -66,7 +67,7 @@ describe("GET /api/jobs", () => {
 describe("filter pills on the API", () => {
   it("rebuilds with the rules in the URL; 'no sponsorship needed' shows no-sponsor jobs", async () => {
     const jobs = [job("Software Engineer I"), job("Senior Software Engineer"), job("Software Engineer", "We do not sponsor visas.")];
-    const app = createApp(async (opts) => buildMatches(jobs, 1, [], opts));
+    const app = createApp({ ...testDeps(), load: (async (opts) => buildMatches(jobs, 1, [], opts)) as Loader });
     expect((await get(app, "/api/matches")).body.funnel.eligible).toBe(1);
     const res = await get(app, "/api/matches?levels=entry,experienced");
     expect(res.body.funnel.eligible).toBe(2);           // senior back, no-sponsorship job still out
@@ -79,7 +80,9 @@ describe("filter pills on the API", () => {
 describe("GET /api/jobs-by-url", () => {
   it("finds a job from its apply-page address, and says when it's unknown", async () => {
     const posting = { ...job("Software Engineer I"), source: "lever" as const, externalId: "abc", url: "https://jobs.lever.co/acme/abc" };
-    const app = createApp(async () => buildMatches([posting], 1), undefined, undefined, undefined, undefined, {
+    const app = createApp({
+      ...testDeps(),
+      load: async () => buildMatches([posting], 1),
       lookupUrl: async (u) => (u.includes("/acme/abc") ? posting : null),
     });
     await get(app, "/api/matches"); // fills the cache so the match label is known

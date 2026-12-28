@@ -38,12 +38,14 @@ function fromRow(r: Record<string, any>): Resume {
   };
 }
 
-export function pgResumeStore(pool: pg.Pool): ResumeStore {
+// Every query is limited to one person's resumes (user_id).
+export function pgResumeStore(pool: pg.Pool, userId: number): ResumeStore {
   return {
     async list() {
       // length(content) is computed in Postgres, so we don't send every resume's full text.
       const { rows } = await pool.query(
-        "SELECT id, name, filename, length(content) AS characters, is_active, for_job, updated_at FROM resumes ORDER BY is_active DESC, updated_at DESC",
+        "SELECT id, name, filename, length(content) AS characters, is_active, for_job, updated_at FROM resumes WHERE user_id = $1 ORDER BY is_active DESC, updated_at DESC",
+        [userId],
       );
       return rows.map((r) => {
         const { content: _c, ...summary } = fromRow(r);
@@ -52,25 +54,25 @@ export function pgResumeStore(pool: pg.Pool): ResumeStore {
     },
 
     async get(id) {
-      const { rows } = await pool.query("SELECT * FROM resumes WHERE id = $1", [id]);
+      const { rows } = await pool.query("SELECT * FROM resumes WHERE id = $1 AND user_id = $2", [id, userId]);
       return rows[0] ? fromRow(rows[0]) : null;
     },
 
     async create(name, filename, content, forJob = null) {
       // The very first resume becomes active automatically.
       const { rows } = await pool.query(
-        `INSERT INTO resumes (name, filename, content, is_active, for_job)
-         VALUES ($1, $2, $3, NOT EXISTS (SELECT 1 FROM resumes WHERE is_active), $4)
+        `INSERT INTO resumes (name, filename, content, is_active, for_job, user_id)
+         VALUES ($1, $2, $3, NOT EXISTS (SELECT 1 FROM resumes WHERE is_active AND user_id = $5), $4, $5)
          RETURNING *`,
-        [name, filename, content, forJob],
+        [name, filename, content, forJob, userId],
       );
       return fromRow(rows[0]);
     },
 
     async forJob(jobId) {
       const { rows } = await pool.query(
-        "SELECT id, name, filename, length(content) AS characters, is_active, for_job, updated_at FROM resumes WHERE for_job = $1 ORDER BY updated_at DESC LIMIT 1",
-        [jobId],
+        "SELECT id, name, filename, length(content) AS characters, is_active, for_job, updated_at FROM resumes WHERE for_job = $1 AND user_id = $2 ORDER BY updated_at DESC LIMIT 1",
+        [jobId, userId],
       );
       if (!rows[0]) return null;
       const { content: _c, ...summary } = fromRow(rows[0]);
@@ -79,14 +81,14 @@ export function pgResumeStore(pool: pg.Pool): ResumeStore {
 
     async update(id, name, content) {
       const { rows } = await pool.query(
-        "UPDATE resumes SET name = $2, content = $3, updated_at = now() WHERE id = $1 RETURNING *",
-        [id, name, content],
+        "UPDATE resumes SET name = $2, content = $3, updated_at = now() WHERE id = $1 AND user_id = $4 RETURNING *",
+        [id, name, content, userId],
       );
       return rows[0] ? fromRow(rows[0]) : null;
     },
 
     async remove(id) {
-      const { rows } = await pool.query("DELETE FROM resumes WHERE id = $1 RETURNING *", [id]);
+      const { rows } = await pool.query("DELETE FROM resumes WHERE id = $1 AND user_id = $2 RETURNING *", [id, userId]);
       return rows[0] ? fromRow(rows[0]) : null;
     },
 
@@ -96,10 +98,10 @@ export function pgResumeStore(pool: pg.Pool): ResumeStore {
       const client = await pool.connect();
       try {
         await client.query("BEGIN");
-        await client.query("UPDATE resumes SET is_active = false WHERE is_active");
+        await client.query("UPDATE resumes SET is_active = false WHERE is_active AND user_id = $1", [userId]);
         const { rows } = await client.query(
-          "UPDATE resumes SET is_active = true, updated_at = now() WHERE id = $1 RETURNING *",
-          [id],
+          "UPDATE resumes SET is_active = true, updated_at = now() WHERE id = $1 AND user_id = $2 RETURNING *",
+          [id, userId],
         );
         if (!rows[0]) {
           await client.query("ROLLBACK"); // no such id: undo the first UPDATE too

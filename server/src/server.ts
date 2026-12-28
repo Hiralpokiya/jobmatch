@@ -6,25 +6,24 @@
 //   /api/jobs/:id/keywords, /api/jobs/:id/tailor, /api/connections, /api/referrals -> see assistRoutes.ts
 //   GET/PUT /api/profile -> autofill answers for the Chrome extension (see profile.ts)
 //   GET /api/jobs-by-url -> which job is on a page (for the extension's side panel)
-//   GET  /api/resume   -> is a resume uploaded, and how long is it
-//   POST /api/resume   -> upload a resume (PDF or .txt); it stays until removed
-//   DELETE /api/resume -> remove the saved resume
+//   GET  /api/resume   -> which resume is used for matching (your active one)
 //   /api/applications  -> applications tracker (see applicationsRoutes.ts)
-//   /api/resumes       -> resume library; the active one is copied to resume.txt for scoring (see resumesRoutes.ts)
-import { readFile, rm, writeFile } from "node:fs/promises";
-import express from "express";
+//   /api/resumes       -> resume library; the active one is used for matching (see resumesRoutes.ts)
+//   /api/auth/*        -> sign up, sign in, sign out, Google (see authRoutes.ts)
+// Everything under /api except /api/auth needs a signed-in user, and only ever sees that user's data.
+import { readFile } from "node:fs/promises";
+import express, { type Router } from "express";
 import { collect, type Company } from "./collect.js";
 import { buildMatches, optionsKey, parseFilterOptions, DEFAULT_OPTIONS, type FilterOptions, type MatchesResponse, type Stage } from "./matches.js";
 import type { Job } from "./models.js";
 import { openAIEmbed } from "./embeddings.js";
 import { rankMatches } from "./rank.js";
 import { fitForScore } from "./fit.js";
-import { resumeToText, MIN_RESUME_CHARS } from "./resume.js";
 import { scorePastedJob, type PastedJob, type ScoreResult } from "./score.js";
 import { pgStore, type ApplicationsStore } from "./applications.js";
 import { applicationsRouter } from "./applicationsRoutes.js";
 import { createPool, migrate } from "./db.js";
-import { pgResumeStore, type Resume, type ResumeStore } from "./resumes.js";
+import { pgResumeStore, type ResumeStore } from "./resumes.js";
 import { resumesRouter } from "./resumesRoutes.js";
 import { assistRouter, type JobLookup } from "./assistRoutes.js";
 import { openAIChat, type ChatFn } from "./tailor.js";
@@ -33,6 +32,10 @@ import { pgProfileStore, profileRouter, type ProfileStore } from "./profile.js";
 import { boardFromUrl, greenhouseId, jobUrlKey } from "./urls.js";
 import { collectAdzuna, type AdzunaSearch } from "./sources/adzuna.js";
 import { loadCollected, saveCollected, type Collected } from "./jobCache.js";
+import { pgUserStore, type User, type UserStore } from "./auth.js";
+import { authRouter, requireUser, sessionUser, userOf, type CurrentUser } from "./authRoutes.js";
+import { googleConfig, type GoogleConfig } from "./google.js";
+import { aiLimit, aiLimitConfig, pgAiUsageStore, type AiLimitConfig, type AiUsageStore } from "./aiLimit.js";
 
 // Load secrets from jobmatch/.env (OPENAI_API_KEY) if the file exists.
 try {
@@ -42,18 +45,18 @@ try {
 }
 
 const TEN_MINUTES = 10 * 60 * 1000;
-const RESUME_FILE = new URL("../resume.txt", import.meta.url);
 
 // Loads data for one set of filter options. Tests pass a fake loader so they never touch the internet.
 //   fresh = true -> fetch every job board again (the "Run collector" button)
-export type Loader = (options: FilterOptions, fresh: boolean) => Promise<MatchesResponse>;
+//   resume       -> the signed-in person's active resume text (null = no resume yet: no match scores)
+export type Loader = (options: FilterOptions, fresh: boolean, resume: string | null) => Promise<MatchesResponse>;
 
 // Fetching 34 boards takes 10-30 seconds, so keep the raw jobs for 10 minutes.
 // Switching a filter pill then only re-runs the (fast) filters, not the download.
 let collected: Collected | null = null;
 const SAVED_FOR = 60 * 60 * 1000; // a collection saved on disk is reused for an hour after a restart
 
-export const liveLoader: Loader = async (options, fresh) => {
+export const liveLoader: Loader = async (options, fresh, resume) => {
   // After a restart, reuse the last collection from disk instead of downloading everything again.
   if (!collected && !fresh) collected = await loadCollected(SAVED_FOR);
   // Download again only when you click Run collector, or the last collection is over an hour old.
@@ -84,7 +87,6 @@ export const liveLoader: Loader = async (options, fresh) => {
   if (!apiKey) return result;
 
   // Week 2: score each eligible job against the resume and sort best-first.
-  const resume = await readFile(RESUME_FILE, "utf8").catch(() => null);
   if (!resume) {
     result.errors.push("Upload a resume to see match scores");
     return result;
@@ -123,85 +125,96 @@ export const liveUrlLookup: UrlLookup = async (url) => {
 
 const liveChat = (): ChatFn | null => (process.env.OPENAI_API_KEY ? openAIChat(process.env.OPENAI_API_KEY) : null);
 
-// Optional pieces tests can replace.
-export interface Extras {
-  lookupJob?: JobLookup;
-  chat?: () => ChatFn | null;
-  connections?: ConnectionStore;
-  profile?: ProfileStore;
-  lookupUrl?: UrlLookup;
-}
+// Scores one pasted job against a resume. Tests pass a fake scorer so they never call OpenAI.
+export type Scorer = (job: PastedJob, resume: string) => Promise<ScoreResult>;
 
-// Scores one pasted job. Tests pass a fake scorer so they never call OpenAI.
-export type Scorer = (job: PastedJob) => Promise<ScoreResult>;
-
-export const liveScorer: Scorer = async (job) => {
-  const resume = await readFile(RESUME_FILE, "utf8").catch(() => "");
+export const liveScorer: Scorer = async (job, resume) => {
   const apiKey = process.env.OPENAI_API_KEY;
   return scorePastedJob(job, resume, apiKey && resume ? openAIEmbed(apiKey) : null);
 };
 
-// Details about the uploaded resume (file name, when), saved next to resume.txt.
-interface ResumeInfo {
-  filename: string;
-  characters: number;
-  uploadedAt: string;
+// The text of a person's active resume (the one used for matching), or null if they have none.
+export async function activeResumeText(store: ResumeStore): Promise<string | null> {
+  const active = (await store.list()).find((r) => r.isActive);
+  return active ? (await store.get(active.id))?.content ?? null : null;
 }
 
-export function createApp(
-  load: Loader = liveLoader,
-  score: Scorer = liveScorer,
-  resumeFile: URL = RESUME_FILE,
-  applications?: ApplicationsStore,
-  resumes?: ResumeStore,
-  extras: Extras = {},
-) {
-  // One shared pool for all stores (only created when a real store is needed).
-  const pool = !applications || !resumes || !extras.connections || !extras.profile ? createPool() : null;
-  applications ??= pgStore(pool!);
-  resumes ??= pgResumeStore(pool!);
-  const connections = extras.connections ?? pgConnectionStore(pool!);
-  const profile = extras.profile ?? pgProfileStore(pool!);
+// Everything the app needs. All optional: the real server uses Postgres, OpenAI and the job boards;
+// tests pass small fakes. Per-person stores are functions of the user id, so every query is scoped to that person.
+export interface AppDeps {
+  load?: Loader;
+  score?: Scorer;
+  applications?: (userId: number) => ApplicationsStore;
+  resumes?: (userId: number) => ResumeStore;
+  connections?: (userId: number) => ConnectionStore;
+  profile?: (userId: number) => ProfileStore;
+  users?: UserStore;
+  currentUser?: CurrentUser;     // tests: a fixed user instead of looking up the session cookie
+  aiUsage?: AiUsageStore;
+  aiLimits?: AiLimitConfig;
+  google?: GoogleConfig | null;
+  fetchFn?: typeof fetch;        // for Google sign-in (tests fake it)
+  lookupJob?: JobLookup;
+  chat?: () => ChatFn | null;
+  lookupUrl?: UrlLookup;
+}
 
-  const infoFile = new URL(resumeFile.href.replace(/\.txt$/, ".json"));
+export function createApp(deps: AppDeps = {}) {
+  const load = deps.load ?? liveLoader;
+  const score = deps.score ?? liveScorer;
+  // One shared Postgres pool, only made if some real store needs it.
+  let pool: ReturnType<typeof createPool> | null = null;
+  const db = () => (pool ??= createPool());
+  const applicationsFor = deps.applications ?? ((id: number) => pgStore(db(), id));
+  const resumesFor = deps.resumes ?? ((id: number) => pgResumeStore(db(), id));
+  const connectionsFor = deps.connections ?? ((id: number) => pgConnectionStore(db(), id));
+  const profileFor = deps.profile ?? ((id: number) => pgProfileStore(db(), id));
+  const users = deps.users ?? pgUserStore(db());
+  const currentUser = deps.currentUser ?? sessionUser(users);
+  const aiUsage = deps.aiUsage ?? pgAiUsageStore(db());
+  const aiLimits = deps.aiLimits ?? aiLimitConfig();
+
   const app = express();
   app.use(express.json());
 
-  // Simple in-memory cache: fetching 700+ jobs takes a few seconds.
-  let cache: { data: MatchesResponse; at: number; key: string } | null = null;
+  // Match results per person and filter set (ranking depends on each person's resume), kept 10 minutes.
+  const cache = new Map<string, { data: MatchesResponse; at: number }>();
+  const latest = new Map<number, MatchesResponse>(); // each person's most recent results (match labels for the extension)
+  const clearFor = (userId: number) => {
+    for (const key of cache.keys()) if (key.startsWith(`${userId}|`)) cache.delete(key);
+    latest.delete(userId);
+  };
+
+  // Builds a router for the signed-in person on each request, e.g. their own applications store.
+  const forUser = (make: (user: User) => Router) =>
+    (req: express.Request, res: express.Response, next: express.NextFunction) => make(userOf(res))(req, res, next);
 
   app.get("/health", (_req, res) => {
     res.json({ ok: true });
   });
 
-  app.use("/api/applications", applicationsRouter(applications));
+  // Signing in and out works without an account; everything after this line needs one.
+  app.use("/api/auth", authRouter({ users, currentUser, google: deps.google === undefined ? googleConfig() : deps.google, fetchFn: deps.fetchFn }));
+  app.use("/api", requireUser(currentUser));
 
-  // The active resume is mirrored into resume.txt, which the matcher already reads.
-  async function onActiveResumeChange(active: Resume | null) {
-    if (active) {
-      await writeFile(resumeFile, active.content);
-      const info: ResumeInfo = { filename: `${active.name}${active.filename ? ` (${active.filename})` : ""}`, characters: active.content.length, uploadedAt: active.updatedAt };
-      await writeFile(infoFile, JSON.stringify(info));
-    } else {
-      await rm(resumeFile, { force: true });
-      await rm(infoFile, { force: true });
-    }
-    cache = null; // next /api/matches re-scores against the new resume
-  }
-  app.use("/api/resumes", resumesRouter(resumes, onActiveResumeChange));
-  app.use("/api/profile", profileRouter(profile));
+  app.use("/api/applications", forUser((u) => applicationsRouter(applicationsFor(u.id))));
+  // Changing your active resume clears your cached matches, so the next load re-scores against it.
+  app.use("/api/resumes", forUser((u) => resumesRouter(resumesFor(u.id), async () => clearFor(u.id))));
+  app.use("/api/profile", forUser((u) => profileRouter(profileFor(u.id))));
 
   // GET /api/jobs-by-url?url=... -> the job on that page, and its match label if it's on today's list.
   // Used by the extension's side panel. Unknown pages still return a guessed company name.
-  const lookupUrl = extras.lookupUrl ?? liveUrlLookup;
+  const lookupUrl = deps.lookupUrl ?? liveUrlLookup;
   app.get("/api/jobs-by-url", async (req, res) => {
     const url = typeof req.query.url === "string" ? req.query.url.slice(0, 2000) : "";
     if (!url) return void res.status(400).json({ error: "url is required" });
+    const user = userOf(res);
+    const resumes = resumesFor(user.id);
     try {
       const job = await lookupUrl(url);
       if (!job) return void res.json({ found: false, board: boardFromUrl(url) });
       const id = `${job.source}:${job.externalId}`;
-      const match = cache?.data.matches.find((m) => m.id === id || m.postings.some((p) => jobUrlKey(p.url) === jobUrlKey(job.url)));
+      const match = latest.get(user.id)?.matches.find((m) => m.id === id || m.postings.some((p) => jobUrlKey(p.url) === jobUrlKey(job.url)));
       // The resume to attach: the version tailored for this job if there is one, else the one used for matching.
       const tailored = (await resumes.forJob(match?.id ?? id).catch(() => null)) ?? (match ? null : await resumes.forJob(id).catch(() => null));
       res.json({
@@ -215,25 +228,35 @@ export function createApp(
       res.status(500).json({ error: (err as Error).message });
     }
   });
-  app.use("/api", assistRouter({
-    lookupJob: extras.lookupJob ?? liveLookup,
-    chat: extras.chat ?? liveChat,
-    connections,
-    resumeFile,
-  }));
 
-  // Results for the filter pills you have on right now. Changing a pill = new key = rebuild.
-  async function getData(options: FilterOptions = DEFAULT_OPTIONS, fresh = false): Promise<MatchesResponse> {
-    const key = optionsKey(options);
-    if (!cache || fresh || cache.key !== key || Date.now() - cache.at > TEN_MINUTES) {
-      cache = { data: await load(options, fresh), at: Date.now(), key };
+  // AI features count toward the daily limit before they run.
+  app.post("/api/jobs/:id/tailor", aiLimit(aiUsage, "tailor", aiLimits));
+  app.post("/api/answers", aiLimit(aiUsage, "answers", aiLimits));
+  app.use("/api", forUser((u) => assistRouter({
+    lookupJob: deps.lookupJob ?? liveLookup,
+    chat: deps.chat ?? liveChat,
+    connections: connectionsFor(u.id),
+    activeResume: () => activeResumeText(resumesFor(u.id)),
+  })));
+
+  // Results for one person and the filter pills they have on. Changing a pill = new key = rebuild.
+  async function getData(user: User, options: FilterOptions = DEFAULT_OPTIONS, fresh = false): Promise<MatchesResponse> {
+    const key = `${user.id}|${optionsKey(options)}`;
+    if (fresh) cache.clear(); // new jobs for everyone
+    let hit = cache.get(key);
+    if (!hit || Date.now() - hit.at > TEN_MINUTES) {
+      const resume = await activeResumeText(resumesFor(user.id)).catch(() => null);
+      hit = { data: await load(options, fresh, resume), at: Date.now() };
+      if (cache.size >= 200) cache.delete(cache.keys().next().value!); // drop the oldest entry
+      cache.set(key, hit);
     }
-    return cache.data;
+    latest.set(user.id, hit.data);
+    return hit.data;
   }
 
   app.get("/api/matches", async (req, res) => {
     try {
-      const { allJobs: _all, ...data } = await getData(parseFilterOptions(req.query), req.query.refresh === "1");
+      const { allJobs: _all, ...data } = await getData(userOf(res), parseFilterOptions(req.query), req.query.refresh === "1");
       res.json(data); // everything except the big all-jobs list
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
@@ -250,7 +273,7 @@ export function createApp(
     const q = typeof req.query.q === "string" ? req.query.q.trim().toLowerCase().slice(0, 100) : "";
     const page = Math.max(1, Number.parseInt(String(req.query.page ?? "1"), 10) || 1);
     try {
-      const rows = (await getData(parseFilterOptions(req.query))).allJobs ?? [];
+      const rows = (await getData(userOf(res), parseFilterOptions(req.query))).allJobs ?? [];
       const passed: Stage[] = ["filtered", "shortlisted"];
       const filtered = rows.filter((j) =>
         (stage === "all" || passed.includes(j.stage)) &&
@@ -273,47 +296,15 @@ export function createApp(
     }
   });
 
+  // Which resume is used for matching (your active one in the resume library).
   app.get("/api/resume", async (_req, res) => {
     try {
-      const text = await readFile(resumeFile, "utf8");
-      const info: Partial<ResumeInfo> = JSON.parse(await readFile(infoFile, "utf8").catch(() => "{}"));
-      res.json({
-        hasResume: true,
-        filename: info.filename ?? "resume.txt",
-        characters: text.length,
-        uploadedAt: info.uploadedAt ?? null,
-      });
-    } catch {
-      res.json({ hasResume: false, filename: null, characters: 0, uploadedAt: null });
-    }
-  });
-
-  app.delete("/api/resume", async (_req, res) => {
-    await rm(resumeFile, { force: true });
-    await rm(infoFile, { force: true });
-    cache = null; // matches go back to unscored
-    res.json({ hasResume: false });
-  });
-
-  app.post("/api/resume", express.raw({ type: () => true, limit: "5mb" }), async (req, res) => {
-    const filename = String(req.header("x-filename") ?? "");
-    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
-      res.status(400).json({ error: "No file received" });
-      return;
-    }
-    try {
-      const text = await resumeToText(req.body, filename);
-      if (text.length < MIN_RESUME_CHARS) {
-        res.status(400).json({ error: "Couldn't read enough text. Is the PDF a scanned image? Try a text-based PDF or a .txt file." });
-        return;
-      }
-      await writeFile(resumeFile, text);
-      const info: ResumeInfo = { filename: filename || "resume", characters: text.length, uploadedAt: new Date().toISOString() };
-      await writeFile(infoFile, JSON.stringify(info));
-      cache = null; // next /api/matches re-ranks against the new resume
-      res.json({ characters: text.length, preview: text.slice(0, 200) });
+      const active = (await resumesFor(userOf(res).id).list()).find((r) => r.isActive);
+      res.json(active
+        ? { hasResume: true, filename: `${active.name}${active.filename ? ` (${active.filename})` : ""}`, characters: active.characters, uploadedAt: active.updatedAt }
+        : { hasResume: false, filename: null, characters: 0, uploadedAt: null });
     } catch (err) {
-      res.status(400).json({ error: (err as Error).message });
+      res.status(500).json({ error: (err as Error).message });
     }
   });
 
@@ -328,11 +319,13 @@ export function createApp(
       res.status(400).json({ error: "description is too long (max 20,000 characters)" });
       return;
     }
+    const user = userOf(res);
     try {
-      const result = await score({ title: title.trim(), description, location: typeof location === "string" ? location : "" });
+      const resume = (await activeResumeText(resumesFor(user.id)).catch(() => null)) ?? "";
+      const result = await score({ title: title.trim(), description, location: typeof location === "string" ? location : "" }, resume);
       // Label the pasted job using today's matches (if they've been scored) as the yardstick.
       // A pasted job only has raw similarity, so compare it with today's raw similarity values.
-      const todaysScores = (cache?.data.matches ?? [])
+      const todaysScores = (latest.get(user.id)?.matches ?? [])
         .flatMap((m) => (m.similarity === undefined ? [] : [m.similarity]))
         .sort((a, b) => b - a);
       res.json({ ...result, fit: result.score === null ? null : fitForScore(result.score, todaysScores) });

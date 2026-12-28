@@ -85,7 +85,8 @@ export interface ConnectionStore {
   summary(): Promise<{ count: number; importedAt: string | null }>;
 }
 
-export function pgConnectionStore(pool: pg.Pool): ConnectionStore {
+// Each person has their own imported connections (user_id).
+export function pgConnectionStore(pool: pg.Pool, userId: number): ConnectionStore {
   const fromRow = (r: Record<string, any>): Connection => ({
     firstName: r.first_name, lastName: r.last_name, url: r.url, email: r.email,
     company: r.company, position: r.position, connectedOn: r.connected_on,
@@ -95,12 +96,12 @@ export function pgConnectionStore(pool: pg.Pool): ConnectionStore {
       const client = await pool.connect();
       try {
         await client.query("BEGIN"); // all or nothing: a failed import keeps the old list
-        await client.query("DELETE FROM connections");
+        await client.query("DELETE FROM connections WHERE user_id = $1", [userId]);
         for (const c of rows) {
           await client.query(
-            `INSERT INTO connections (first_name, last_name, url, email, company, company_key, position, connected_on)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-            [c.firstName, c.lastName, c.url, c.email, c.company, companyKey(c.company), c.position, c.connectedOn],
+            `INSERT INTO connections (first_name, last_name, url, email, company, company_key, position, connected_on, user_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            [c.firstName, c.lastName, c.url, c.email, c.company, companyKey(c.company), c.position, c.connectedOn, userId],
           );
         }
         await client.query("COMMIT");
@@ -118,13 +119,13 @@ export function pgConnectionStore(pool: pg.Pool): ConnectionStore {
       // Narrow down in SQL by the first word, then apply the exact rule in TypeScript.
       const first = key.split(" ")[0];
       const { rows } = await pool.query(
-        "SELECT * FROM connections WHERE company_key LIKE $1 ORDER BY first_name LIMIT 200",
-        [`${first}%`],
+        "SELECT * FROM connections WHERE user_id = $2 AND company_key LIKE $1 ORDER BY first_name LIMIT 200",
+        [`${first}%`, userId],
       );
       return rows.map(fromRow).filter((c) => sameCompany(c.company, company));
     },
     async summary() {
-      const { rows } = await pool.query("SELECT count(*)::int AS count, max(imported_at) AS at FROM connections");
+      const { rows } = await pool.query("SELECT count(*)::int AS count, max(imported_at) AS at FROM connections WHERE user_id = $1", [userId]);
       return { count: rows[0].count, importedAt: rows[0].at ? new Date(rows[0].at).toISOString() : null };
     },
   };

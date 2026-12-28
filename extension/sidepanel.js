@@ -24,8 +24,19 @@ $("ai-on").addEventListener("change", () => {
   try { localStorage.setItem("jobmatch.aiAnswers", $("ai-on").checked ? "on" : "off"); } catch { /* ignore */ }
 });
 
+// Calls the JobMatch API as you. When you sign in on the JobMatch website (localhost:5173), the
+// server gives your browser a session cookie. The extension reads that cookie (the "cookies"
+// permission, for localhost only) and sends it as "Authorization: Bearer <token>".
+async function api(path, init = {}) {
+  const cookie = await chrome.cookies.get({ url: APP, name: "jm_session" }).catch(() => null);
+  const headers = { ...(init.headers || {}), ...(cookie ? { Authorization: `Bearer ${cookie.value}` } : {}) };
+  const res = await fetch(`${API}${path}`, { ...init, headers });
+  if (res.status === 401) throw new Error(`Sign in to JobMatch first: open ${APP}, sign in, then click the JobMatch icon again.`);
+  return res;
+}
+
 const getJson = async (path) => {
-  const res = await fetch(`${API}${path}`);
+  const res = await api(path);
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
   return body;
@@ -226,7 +237,7 @@ async function attachResume(tabId) {
   const r = resumeToAttach();
   if (!r) return null;
   try {
-    const res = await fetch(`${API}/resumes/${r.id}/pdf`);
+    const res = await api(`/resumes/${r.id}/pdf`);
     if (!res.ok) return null;
     const filename = res.headers.get("X-Filename") || "Resume.pdf";
     const bytes = new Uint8Array(await res.arrayBuffer());
@@ -254,7 +265,7 @@ async function answerWithAi(tabId, needsYou) {
   $("ai-title").textContent = `Answering ${questions.length} question${questions.length === 1 ? "" : "s"} from your resume…`;
   $("ai-list").replaceChildren();
   try {
-    const res = await fetch(`${API}/answers`, {
+    const res = await api("/answers", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

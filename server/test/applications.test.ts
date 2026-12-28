@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/server.js";
+import { testDeps } from "./helpers.js";
 import { DuplicateError, type Application, type ApplicationsStore } from "../src/applications.js";
 
 // An in-memory store that behaves like Postgres (unique url, ids that count up).
@@ -48,7 +49,7 @@ async function call(app: ReturnType<typeof createApp>, method: string, path: str
   }
 }
 
-const appWith = (store = memoryStore()) => createApp(undefined, undefined, undefined, store);
+const appWith = (store = memoryStore()) => createApp({ ...testDeps(), applications: () => store });
 const job = { company: "Robinhood", title: "Software Engineer", url: "https://boards.greenhouse.io/robinhood/jobs/1" };
 
 describe("applications API", () => {

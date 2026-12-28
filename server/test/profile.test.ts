@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/server.js";
 import { cleanProfile, type Profile, type ProfileStore } from "../src/profile.js";
-import type { ApplicationsStore } from "../src/applications.js";
-import type { ResumeStore } from "../src/resumes.js";
-import type { ConnectionStore } from "../src/connections.js";
+import { testDeps } from "./helpers.js";
 
 function memoryProfile(): ProfileStore {
   let saved: Profile = {};
@@ -30,9 +28,8 @@ describe("profile", () => {
   });
 
   it("saves and reads it back through the API", async () => {
-    const app = createApp(undefined, undefined, undefined, {} as ApplicationsStore, {} as ResumeStore, {
-      profile: memoryProfile(), connections: {} as ConnectionStore,
-    });
+    const profile = memoryProfile();
+    const app = createApp({ ...testDeps(), profile: () => profile });
     expect((await call(app, "GET")).body).toEqual({});
     const saved = await call(app, "PUT", { firstName: "Ada", lastName: "Lovelace", secret: "nope" });
     expect(saved.body).toEqual({ firstName: "Ada", lastName: "Lovelace" });

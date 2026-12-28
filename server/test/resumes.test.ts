@@ -1,64 +1,19 @@
-import { mkdtemp, readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/server.js";
 import type { ApplicationsStore } from "../src/applications.js";
-import type { Resume, ResumeStore } from "../src/resumes.js";
-
-// In-memory stand-in for Postgres, with the same "only one active" rule.
-function memoryResumes(): ResumeStore {
-  const rows: Resume[] = [];
-  let nextId = 1;
-  const now = () => new Date().toISOString();
-  return {
-    async list() {
-      return rows.map(({ content: _c, ...s }) => s);
-    },
-    async get(id) {
-      return rows.find((r) => r.id === id) ?? null;
-    },
-    async create(name, filename, content, forJob = null) {
-      const r: Resume = { id: nextId++, name, filename, content, characters: content.length, isActive: !rows.some((x) => x.isActive), forJob, updatedAt: now() };
-      rows.push(r);
-      return r;
-    },
-    async update(id, name, content) {
-      const r = rows.find((x) => x.id === id);
-      if (!r) return null;
-      Object.assign(r, { name, content, characters: content.length, updatedAt: now() });
-      return r;
-    },
-    async forJob(jobId) {
-      const r = [...rows].reverse().find((x) => x.forJob === jobId);
-      if (!r) return null;
-      const { content: _c, ...summary } = r;
-      return summary;
-    },
-    async remove(id) {
-      const i = rows.findIndex((x) => x.id === id);
-      return i === -1 ? null : rows.splice(i, 1)[0];
-    },
-    async activate(id) {
-      const r = rows.find((x) => x.id === id);
-      if (!r) return null;
-      rows.forEach((x) => (x.isActive = false));
-      r.isActive = true;
-      return r;
-    },
-  };
-}
+import type { Resume } from "../src/resumes.js";
+import { memoryResumes, testDeps } from "./helpers.js";
 
 const noApps = {} as ApplicationsStore; // these tests never touch applications
 
-// Every test writes to its own temp folder, never to the real server/resume.txt.
 async function setup() {
-  const dir = await mkdtemp(join(tmpdir(), "jobmatch-"));
-  const resumeFile = pathToFileURL(join(dir, "resume.txt"));
-  const app = createApp(undefined, undefined, resumeFile, noApps, memoryResumes());
-  return { app, resumeFile };
+  const store = memoryResumes();
+  const app = createApp({ ...testDeps(), applications: () => noApps, resumes: () => store });
+  return { app };
 }
+
+// The resume used for matching, as GET /api/resume reports it.
+const matching = async (app: ReturnType<typeof createApp>) => (await call(app, "GET", "/api/resume")).body;
 
 async function call(app: ReturnType<typeof createApp>, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
   const server = app.listen(0);
@@ -83,35 +38,35 @@ const upload = (app: ReturnType<typeof createApp>, name: string, text: string) =
   call(app, "POST", "/api/resumes", text, { "X-Filename": `${name}.txt`, "X-Resume-Name": name });
 
 describe("resumes API", () => {
-  it("first upload becomes active and is copied to resume.txt", async () => {
-    const { app, resumeFile } = await setup();
+  it("first upload becomes active and is used for matching", async () => {
+    const { app } = await setup();
     const res = await upload(app, "Full-stack", RESUME_A);
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ id: 1, name: "Full-stack", isActive: true });
-    expect(await readFile(resumeFile, "utf8")).toBe(RESUME_A);
+    expect(await matching(app)).toMatchObject({ hasResume: true, characters: RESUME_A.length });
   });
 
   it("second upload is not active until you activate it", async () => {
-    const { app, resumeFile } = await setup();
+    const { app } = await setup();
     await upload(app, "Full-stack", RESUME_A);
     const second = await upload(app, "Data", RESUME_B);
     expect(second.body.isActive).toBe(false);
-    expect(await readFile(resumeFile, "utf8")).toBe(RESUME_A);
+    expect((await matching(app)).filename).toMatch(/^Full-stack/);
 
     const activated = await call(app, "POST", "/api/resumes/2/activate");
     expect(activated.body.isActive).toBe(true);
-    expect(await readFile(resumeFile, "utf8")).toBe(RESUME_B);
+    expect((await matching(app)).filename).toMatch(/^Data/);
     const list = await call(app, "GET", "/api/resumes");
     expect(list.body.filter((r: Resume) => r.isActive)).toHaveLength(1);
   });
 
-  it("editing the active resume updates resume.txt", async () => {
-    const { app, resumeFile } = await setup();
+  it("editing the active resume changes what is matched", async () => {
+    const { app } = await setup();
     await upload(app, "Full-stack", RESUME_A);
     const edited = RESUME_A + " Added: Docker.";
     const res = await call(app, "PUT", "/api/resumes/1", { name: "Full-stack v2", content: edited });
     expect(res.body.name).toBe("Full-stack v2");
-    expect(await readFile(resumeFile, "utf8")).toBe(edited);
+    expect((await matching(app)).characters).toBe(edited.length);
   });
 
   it("rejects text that's too short", async () => {
@@ -121,11 +76,11 @@ describe("resumes API", () => {
     expect((await upload(app, "Tiny", "hello")).status).toBe(400);
   });
 
-  it("deleting the active resume removes resume.txt", async () => {
-    const { app, resumeFile } = await setup();
+  it("deleting the active resume leaves nothing to match with", async () => {
+    const { app } = await setup();
     await upload(app, "Full-stack", RESUME_A);
     expect((await call(app, "DELETE", "/api/resumes/1")).status).toBe(200);
-    await expect(readFile(resumeFile, "utf8")).rejects.toThrow();
+    expect((await matching(app)).hasResume).toBe(false);
   });
 
   it("404 for a missing id, 400 for a bad id", async () => {

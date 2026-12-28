@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { scorePastedJob } from "../src/score.js";
 import { createApp } from "../src/server.js";
+import { testDeps } from "./helpers.js";
 
 const fakeEmbed = async (texts: string[]) => texts.map((t) => (t.includes("React") ? [1, 0] : [0, 1]));
 
@@ -30,9 +31,9 @@ describe("scorePastedJob", () => {
 
 describe("POST /api/score", () => {
   async function post(body: unknown) {
-    const app = createApp(async () => { throw new Error("unused"); }, async (job) => ({
+    const app = createApp({ ...testDeps(), load: async () => { throw new Error("unused"); }, score: async (job) => ({
       eligible: true, reasons: [job.title], minYears: null, level: "entry", countries: ["United States"], workType: "onsite", role: "Software Engineering", failed: [], score: 0.5,
-    }));
+    }) });
     const server = app.listen(0);
     const { port } = server.address() as { port: number };
     try {

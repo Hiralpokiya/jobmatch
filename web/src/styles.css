@@ -555,3 +555,26 @@ button.chip-toggle:hover:not(:disabled) { border-color: var(--accent); }
 .demo-banner a:hover { text-decoration: underline; }
 
 .updated { margin-top: 4px; font-size: 13px; }
+
+/* Sign-in page */
+.auth-loading { min-height: 100vh; display: grid; place-items: center; color: var(--muted); }
+.auth-page { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; box-sizing: border-box; }
+.auth-card { width: 100%; max-width: 400px; box-sizing: border-box; padding: 32px 28px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); display: flex; flex-direction: column; gap: 16px; }
+.auth-card h1 { margin: 8px 0 0; font-size: 26px; }
+.auth-card > p { margin: 0; font-size: 14px; line-height: 1.5; }
+.auth-form { display: flex; flex-direction: column; gap: 14px; }
+.auth-form .result { margin: 0; font-size: 14px; }
+.auth-hint { font-weight: 400; font-size: 12px; }
+.auth-google { display: flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; font-weight: 600; }
+.auth-google:hover { background: var(--bg); }
+.auth-or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; }
+.auth-or::before, .auth-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.auth-switch { text-align: center; font-size: 14px; color: var(--muted); }
+.link-button { border: none; background: none; padding: 0; color: var(--accent); font-weight: 600; text-decoration: underline; }
+.sidebar-user { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; }
+.sidebar-user .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-user .who b { display: block; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 860px) {
+  .sidebar-user { border-top: none; padding-top: 0; }
+}
+.nav .sidebar-user .btn { justify-content: center; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: 13px; border: 1px solid #d6d6d0; background: var(--surface); color: var(--ink); font-weight: 500; }

@@ -34,19 +34,20 @@ export interface ProfileStore {
   save(profile: Profile): Promise<Profile>;
 }
 
-export function pgProfileStore(pool: pg.Pool): ProfileStore {
+// One row of autofill answers per person (user_profiles).
+export function pgProfileStore(pool: pg.Pool, userId: number): ProfileStore {
   return {
     async get() {
-      const { rows } = await pool.query("SELECT data FROM profile WHERE id = 1");
+      const { rows } = await pool.query("SELECT data FROM user_profiles WHERE user_id = $1", [userId]);
       return cleanProfile(rows[0]?.data);
     },
     async save(profile) {
       // "Upsert": insert the row the first time, update it after that.
       const { rows } = await pool.query(
-        `INSERT INTO profile (id, data, updated_at) VALUES (1, $1, now())
-         ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()
+        `INSERT INTO user_profiles (user_id, data, updated_at) VALUES ($2, $1, now())
+         ON CONFLICT (user_id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()
          RETURNING data`,
-        [JSON.stringify(profile)],
+        [JSON.stringify(profile), userId],
       );
       return cleanProfile(rows[0].data);
     },

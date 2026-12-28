@@ -136,6 +136,10 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
   const p = url.pathname;
   const q = url.searchParams;
 
+  // The demo has no accounts: everyone is the same sample visitor.
+  if (p === "/api/auth/me") return ok({ user: { id: 0, email: "demo@example.com", name: "Demo visitor", hasPassword: false, hasGoogle: false }, google: false });
+  if (p === "/api/auth/logout") return ok({ ok: true });
+
   if (p === "/api/matches") {
     if (q.get("refresh") === "1") await fetchLive(true);                   // Run collector: wait for live jobs
     else if (liveLoad) await Promise.race([liveLoad, wait(3500)]);      // first visit: live if it's quick, else snapshot

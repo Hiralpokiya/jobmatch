@@ -1,11 +1,6 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/server.js";
-import type { ApplicationsStore } from "../src/applications.js";
-import type { ResumeStore } from "../src/resumes.js";
+import { memoryResumes, testDeps } from "./helpers.js";
 import { sameCompany, type Connection, type ConnectionStore } from "../src/connections.js";
 import type { Job } from "../src/models.js";
 
@@ -25,13 +20,15 @@ function memoryConnections(): ConnectionStore {
 }
 
 async function setup(withKey = true) {
-  const dir = await mkdtemp(join(tmpdir(), "jobmatch-"));
-  const resumeFile = pathToFileURL(join(dir, "resume.txt"));
-  await writeFile(resumeFile, RESUME);
-  return createApp(undefined, undefined, resumeFile, {} as ApplicationsStore, {} as ResumeStore, {
+  const resumes = memoryResumes();
+  await resumes.create("Full-stack", null, RESUME); // first one becomes the active resume
+  const connections = memoryConnections();
+  return createApp({
+    ...testDeps(),
+    resumes: () => resumes,
     lookupJob: async (id) => (id === "greenhouse:42" ? JOB : null),
     chat: () => (withKey ? async () => "TEST PERSON\n• Built REST APIs in Node.js with React." : null),
-    connections: memoryConnections(),
+    connections: () => connections,
   });
 }
 

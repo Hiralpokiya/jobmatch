@@ -7,7 +7,6 @@
 //   POST /api/connections        -> import LinkedIn's Connections.csv (replaces the old list)
 //   GET  /api/referrals?company= -> your connections at that company
 import express, { Router } from "express";
-import { readFile } from "node:fs/promises";
 import { keywordReport } from "./keywords.js";
 import { minYearsRequired } from "./filters.js";
 import { tailorResume, type ChatFn } from "./tailor.js";
@@ -20,13 +19,13 @@ export type JobLookup = (id: string) => Promise<Job | null>;
 export interface AssistDeps {
   lookupJob: JobLookup;
   chat: () => ChatFn | null;   // null when there's no OpenAI key
-  connections: ConnectionStore;
-  resumeFile: URL;
+  connections: ConnectionStore;          // the signed-in person's connections
+  activeResume: () => Promise<string | null>; // the signed-in person's active resume text
 }
 
-export function assistRouter({ lookupJob, chat, connections, resumeFile }: AssistDeps) {
+export function assistRouter({ lookupJob, chat, connections, activeResume }: AssistDeps) {
   const router = Router();
-  const readResume = () => readFile(resumeFile, "utf8").catch(() => null);
+  const readResume = () => activeResume().catch(() => null);
 
   // Either the job + your active resume, or the HTTP error to send back.
   type Found = { ok: true; job: Job; resume: string } | { ok: false; status: number; error: string };

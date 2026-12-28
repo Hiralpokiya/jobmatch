@@ -15,5 +15,6 @@ services:
       - ./db/004_connections.sql:/docker-entrypoint-initdb.d/004_connections.sql:ro
       - ./db/005_profile.sql:/docker-entrypoint-initdb.d/005_profile.sql:ro
       - ./db/006_resume_for_job.sql:/docker-entrypoint-initdb.d/006_resume_for_job.sql:ro
+      - ./db/007_users.sql:/docker-entrypoint-initdb.d/007_users.sql:ro
 volumes:
   pgdata:
