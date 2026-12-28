@@ -59,10 +59,10 @@ export function pgResumeStore(pool: pg.Pool, userId: number): ResumeStore {
     },
 
     async create(name, filename, content, forJob = null) {
-      // The very first resume becomes active automatically.
+      // Your first uploaded resume becomes active automatically (never a copy made for one job).
       const { rows } = await pool.query(
         `INSERT INTO resumes (name, filename, content, is_active, for_job, user_id)
-         VALUES ($1, $2, $3, NOT EXISTS (SELECT 1 FROM resumes WHERE is_active AND user_id = $5), $4, $5)
+         VALUES ($1, $2, $3, $4::text IS NULL AND NOT EXISTS (SELECT 1 FROM resumes WHERE is_active AND user_id = $5), $4, $5)
          RETURNING *`,
         [name, filename, content, forJob, userId],
       );

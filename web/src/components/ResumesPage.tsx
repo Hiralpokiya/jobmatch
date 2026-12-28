@@ -5,6 +5,9 @@ import { activateResume, addResume, fetchResumeById, fetchResumes, removeResume,
 import type { ResumeSummary } from "../types";
 import { ResumePreview } from "./ResumePreview";
 
+// The server allows 5 uploaded resumes; versions tailored for one job don't count (they show on the Applications board).
+const MAX_RESUMES = 5;
+
 export function ResumesPage({ onActiveChanged }: { onActiveChanged: () => void }) {
   const [resumes, setResumes] = useState<ResumeSummary[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -124,7 +127,8 @@ export function ResumesPage({ onActiveChanged }: { onActiveChanged: () => void }
     <div className="resumes">
       <aside className="resume-list" aria-label="Your resumes">
         <form className="upload" onSubmit={handleUpload}>
-          <strong>Add a resume</strong>
+          <strong>Add a resume <span className="muted">({resumes.length} of {MAX_RESUMES})</span></strong>
+          {resumes.length >= MAX_RESUMES && <p className="muted upload-full">You have {MAX_RESUMES} resumes. Delete one to add another. Versions tailored for a job are kept with that application, not here.</p>}
           <div className="field">
             <label htmlFor="resume-role">Role it's for</label>
             <input id="resume-role" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Full-stack, Data engineer" maxLength={80} />
@@ -133,7 +137,7 @@ export function ResumesPage({ onActiveChanged }: { onActiveChanged: () => void }
           <button type="button" className="file-pick" onClick={() => fileInput.current?.click()}>
             {newFile ? <><b>{newFile.name}</b><span className="muted">Change file</span></> : <><b>Choose a file</b><span className="muted">PDF or .txt</span></>}
           </button>
-          <button type="submit" className="btn btn-primary" disabled={busy || !newFile}>{busy ? "Uploading…" : "Upload"}</button>
+          <button type="submit" className="btn btn-primary" disabled={busy || !newFile || resumes.length >= MAX_RESUMES}>{busy ? "Uploading…" : "Upload"}</button>
         </form>
 
         {resumes.length === 0 && !error && <p className="muted">No resumes yet. Upload one for each kind of role you apply to.</p>}

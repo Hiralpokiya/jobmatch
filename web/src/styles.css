@@ -599,3 +599,7 @@ button.chip-toggle:hover:not(:disabled) { border-color: var(--accent); }
 @media (min-width: 861px) {
   .sidebar { position: sticky; top: 0; height: 100vh; align-self: flex-start; overflow-y: auto; }
 }
+.app-card a.app-resume { display: inline-flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; padding: 4px 8px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink); font-size: 12px; font-weight: 600; }
+.upload-full { margin: 0; font-size: 12px; line-height: 1.45; }
+/* the account row sits at the bottom now that the sources note is gone */
+.sidebar > .account { margin-top: auto; }

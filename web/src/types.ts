@@ -79,6 +79,7 @@ export interface Application {
   appliedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  resume: { id: number; name: string } | null; // the resume used for this application
 }
 
 // Resume library

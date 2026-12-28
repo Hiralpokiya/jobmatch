@@ -9,12 +9,11 @@ interface Props {
   user: AuthUser;
   onSignOut?: () => Promise<void>; // not shown in the public demo
   matchCount: number;
-  companies: number;
   page: Page;
   onNavigate: (page: Page) => void;
 }
 
-export function Sidebar({ user, onSignOut, matchCount, companies, page, onNavigate: navigate }: Props) {
+export function Sidebar({ user, onSignOut, matchCount, page, onNavigate: navigate }: Props) {
   const [open, setOpen] = useState(false); // mobile menu
   const onNavigate = (p: Page) => {
     setOpen(false);
@@ -50,9 +49,6 @@ export function Sidebar({ user, onSignOut, matchCount, companies, page, onNaviga
         <button type="button" className={page === "profile" ? "active" : ""} aria-current={page === "profile" ? "page" : undefined} onClick={() => onNavigate("profile")}>
           Profile &amp; autofill
         </button>
-      </div>
-      <div className="sidebar-note">
-        Sources: Greenhouse, Lever, Ashby, SmartRecruiters and Workable job boards, plus Adzuna search. {companies} companies tracked.
       </div>
       <AccountMenu user={user} onSignOut={onSignOut} />
     </nav>

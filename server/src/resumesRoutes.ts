@@ -35,13 +35,18 @@ function parseId(raw: string, res: Response): number | null {
   return id;
 }
 
+// Resumes you upload yourself (the Resumes page). Versions made for one job don't count:
+// they're listed with that application instead.
+export const MAX_RESUMES = 5;
+const TOO_MANY = `You can keep up to ${MAX_RESUMES} resumes. Delete one to add another.`;
+
 export function resumesRouter(store: ResumeStore, onActiveChange: OnActiveChange) {
   const router = Router();
   const fail = (res: Response, err: unknown) => res.status(500).json({ error: (err as Error).message });
 
   router.get("/", async (_req, res) => {
     try {
-      res.json(await store.list());
+      res.json((await store.list()).filter((r) => !r.forJob));
     } catch (err) {
       fail(res, err);
     }
@@ -68,6 +73,11 @@ export function resumesRouter(store: ResumeStore, onActiveChange: OnActiveChange
     if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
       res.status(400).json({ error: "No file received" });
       return;
+    }
+    try {
+      if ((await store.list()).filter((r) => !r.forJob).length >= MAX_RESUMES) return void res.status(400).json({ error: TOO_MANY });
+    } catch (err) {
+      return void fail(res, err);
     }
     let text: string;
     try {
@@ -101,6 +111,7 @@ export function resumesRouter(store: ResumeStore, onActiveChange: OnActiveChange
     }
     try {
       const job = typeof forJob === "string" && forJob.trim() ? forJob.trim().slice(0, 200) : null;
+      if (!job && (await store.list()).filter((r) => !r.forJob).length >= MAX_RESUMES) return void res.status(400).json({ error: TOO_MANY });
       const created = await store.create(name.trim().slice(0, 80), null, content.trim(), job);
       if (created.isActive) await onActiveChange(created);
       res.status(201).json(created);

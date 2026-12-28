@@ -2,13 +2,28 @@
 //   GET   /api/applications       -> every application, most recently changed first
 //   POST  /api/applications       -> save a job { company, title, url, ... }  (201 created, 409 duplicate)
 //   PATCH /api/applications/:id   -> move a card { status }                    (200, 400 bad input, 404 no such id)
+// When an application becomes "applied", the resume used for it is attached (see resumeForJob in server.ts).
 import { Router } from "express";
-import { DuplicateError, isStatus, type ApplicationsStore } from "./applications.js";
+import { DuplicateError, isStatus, type Application, type ApplicationsStore } from "./applications.js";
+
+// Returns the id of the resume used for a job ("greenhouse:123"), or null if there's none.
+export type ResumeForJob = (jobId: string) => Promise<number | null>;
 
 const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
 
-export function applicationsRouter(store: ApplicationsStore) {
+export function applicationsRouter(store: ApplicationsStore, resumeForJob?: ResumeForJob) {
   const router = Router();
+
+  // Applied and no resume recorded yet: record the one used. Never fails the request.
+  async function withResume(app: Application): Promise<Application> {
+    if (!resumeForJob || app.status !== "applied" || app.resume || !app.source || !app.externalId) return app;
+    try {
+      const resumeId = await resumeForJob(`${app.source}:${app.externalId}`);
+      return (resumeId && (await store.attachResume(app.id, resumeId))) || app;
+    } catch {
+      return app;
+    }
+  }
 
   router.get("/", async (_req, res) => {
     try {
@@ -40,7 +55,7 @@ export function applicationsRouter(store: ApplicationsStore) {
         referralContact: text(body.referralContact),
         notes: text(body.notes),
       });
-      res.status(201).json(created); // 201 = Created
+      res.status(201).json(await withResume(created)); // 201 = Created
     } catch (err) {
       if (err instanceof DuplicateError) {
         res.status(409).json({ error: err.message }); // 409 = Conflict
@@ -69,7 +84,7 @@ export function applicationsRouter(store: ApplicationsStore) {
       res.status(404).json({ error: "not found" });
       return;
     }
-    res.json(updated);
+    res.json(await withResume(updated));
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

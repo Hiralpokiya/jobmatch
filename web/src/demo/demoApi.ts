@@ -63,7 +63,7 @@ function sampleApp(id: number, m: Match | undefined, status: Status, referralCon
   if (!m) return null;
   return {
     id, company: m.company, title: m.title, url: m.url, source: null, externalId: null, status, referralContact,
-    notes: null, appliedAt: status === "applied" ? now : null, createdAt: now, updatedAt: now,
+    notes: null, appliedAt: status === "applied" ? now : null, createdAt: now, updatedAt: now, resume: null,
   };
 }
 
@@ -177,7 +177,7 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
     const a = resumes.find((r) => r.isActive);
     return ok({ hasResume: !!a, filename: a ? `${a.name} (${a.filename ?? "edited text"})` : null, characters: a?.content.length ?? 0, uploadedAt: a?.updatedAt ?? null });
   }
-  if (p === "/api/resumes" && method === "GET") return ok(resumes.map(summary));
+  if (p === "/api/resumes" && method === "GET") return ok(resumes.filter((r) => !r.forJob).map(summary)); // job versions show with applications
   if (p === "/api/resumes" && method === "POST") {
     const file = body as Blob | null;
     const decode = (v: string | null) => { try { return decodeURIComponent(v ?? ""); } catch { return v ?? ""; } };
@@ -241,7 +241,7 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
     const a: Application = {
       id: nextAppId++, company: b.company ?? "", title: b.title ?? "", url: b.url ?? "", source: null, externalId: null,
       status: (b.status as Status) ?? "saved", referralContact: b.referralContact ?? null, notes: null,
-      appliedAt: b.status === "applied" ? new Date().toISOString() : null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+      appliedAt: b.status === "applied" ? new Date().toISOString() : null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), resume: null,
     };
     applications.push(a);
     return ok(a, 201);

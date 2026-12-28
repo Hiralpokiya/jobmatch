@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/server.js";
-import { testDeps } from "./helpers.js";
+import { memoryResumes, testDeps } from "./helpers.js";
 import { DuplicateError, type Application, type ApplicationsStore } from "../src/applications.js";
 
 // An in-memory store that behaves like Postgres (unique url, ids that count up).
@@ -19,7 +19,7 @@ function memoryStore(): ApplicationsStore {
         id: nextId++, company: a.company, title: a.title, url: a.url,
         source: a.source ?? null, externalId: a.externalId ?? null, status,
         referralContact: a.referralContact ?? null, notes: a.notes ?? null,
-        appliedAt: status === "applied" ? now : null, createdAt: now, updatedAt: now,
+        appliedAt: status === "applied" ? now : null, createdAt: now, updatedAt: now, resume: null,
       };
       rows.push(row);
       return row;
@@ -29,6 +29,12 @@ function memoryStore(): ApplicationsStore {
       if (!row) return null;
       row.status = status;
       if (status === "applied" && !row.appliedAt) row.appliedAt = new Date().toISOString();
+      return row;
+    },
+    async attachResume(id, resumeId) {
+      const row = rows.find((r) => r.id === id);
+      if (!row) return null;
+      row.resume = { id: resumeId, name: `resume ${resumeId}` };
       return row;
     },
   };
@@ -101,5 +107,40 @@ describe("applications API", () => {
 
   it("PATCH returns 404 for an id that doesn't exist", async () => {
     expect((await call(appWith(), "PATCH", "/api/applications/999", { status: "applied" })).status).toBe(404);
+  });
+});
+
+describe("resume used for an application", () => {
+  const RESUME = "Software engineer. React, TypeScript, Node.js, PostgreSQL, Docker. ".repeat(5);
+  const applied = { ...job, source: "greenhouse", externalId: "1", status: "applied" };
+
+  it("records the version tailored for that job", async () => {
+    const resumes = memoryResumes();
+    await resumes.create("Main", null, RESUME);
+    const tailored = await resumes.create("Robinhood version", null, RESUME + " Tailored.", "greenhouse:1");
+    const app = createApp({ ...testDeps(), applications: () => memoryStore(), resumes: () => resumes });
+    const res = await call(app, "POST", "/api/applications", applied);
+    expect(res.body.resume.id).toBe(tailored.id);
+  });
+
+  it("otherwise keeps a copy of the active resume, so later edits don't change it", async () => {
+    const resumes = memoryResumes();
+    await resumes.create("Main", null, RESUME);
+    const app = createApp({ ...testDeps(), applications: () => memoryStore(), resumes: () => resumes });
+    const res = await call(app, "POST", "/api/applications", applied);
+    const copy = await resumes.get(res.body.resume.id);
+    expect(copy).toMatchObject({ name: "Main", content: RESUME, forJob: "greenhouse:1", isActive: false });
+    await resumes.update(1, "Main", RESUME + " edited");
+    expect((await resumes.get(copy!.id))!.content).toBe(RESUME);
+  });
+
+  it("records it when a saved job is moved to Applied, not before", async () => {
+    const resumes = memoryResumes();
+    await resumes.create("Main", null, RESUME);
+    const app = createApp({ ...testDeps(), applications: () => memoryStore(), resumes: () => resumes });
+    const saved = await call(app, "POST", "/api/applications", { ...applied, status: "saved" });
+    expect(saved.body.resume).toBeNull();
+    const moved = await call(app, "PATCH", `/api/applications/${saved.body.id}`, { status: "applied" });
+    expect(moved.body.resume).not.toBeNull();
   });
 });

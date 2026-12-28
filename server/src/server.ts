@@ -197,7 +197,18 @@ export function createApp(deps: AppDeps = {}) {
   app.use("/api/auth", authRouter({ users, currentUser, google: deps.google === undefined ? googleConfig() : deps.google, fetchFn: deps.fetchFn }));
   app.use("/api", requireUser(currentUser));
 
-  app.use("/api/applications", forUser((u) => applicationsRouter(applicationsFor(u.id))));
+  // The resume used when you apply: the version tailored for that job, or else a copy of your
+  // active resume as it is right now (so editing or deleting it later doesn't change old applications).
+  async function resumeForJob(userId: number, jobId: string): Promise<number | null> {
+    const store = resumesFor(userId);
+    const tailored = await store.forJob(jobId);
+    if (tailored) return tailored.id;
+    const active = (await store.list()).find((r) => r.isActive && !r.forJob);
+    const full = active ? await store.get(active.id) : null;
+    if (!full) return null;
+    return (await store.create(full.name, full.filename, full.content, jobId)).id;
+  }
+  app.use("/api/applications", forUser((u) => applicationsRouter(applicationsFor(u.id), (jobId) => resumeForJob(u.id, jobId))));
   // Changing your active resume clears your cached matches, so the next load re-scores against it.
   app.use("/api/resumes", forUser((u) => resumesRouter(resumesFor(u.id), async () => clearFor(u.id))));
   app.use("/api/profile", forUser((u) => profileRouter(profileFor(u.id))));

@@ -39,11 +39,12 @@ function memoryApplicationsByUser() {
       async list() { return rows; },
       async create(a) {
         const now = new Date().toISOString();
-        const row: Application = { id: rows.length + 1, company: a.company, title: a.title, url: a.url, source: null, externalId: null, status: "saved", referralContact: null, notes: null, appliedAt: null, createdAt: now, updatedAt: now };
+        const row: Application = { id: rows.length + 1, company: a.company, title: a.title, url: a.url, source: null, externalId: null, status: "saved", referralContact: null, notes: null, appliedAt: null, createdAt: now, updatedAt: now, resume: null };
         rows.push(row);
         return row;
       },
       async updateStatus() { return null; },
+      async attachResume() { return null; },
     };
   };
 }

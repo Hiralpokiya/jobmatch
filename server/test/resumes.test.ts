@@ -109,4 +109,30 @@ describe("tailored versions and PDFs", () => {
       server.close();
     }
   });
+
+  it("lists only resumes you uploaded, not versions made for one job", async () => {
+    const { app } = await setup();
+    await upload(app, "Full-stack", RESUME_A);
+    await call(app, "POST", "/api/resumes/text", { name: "Stripe version", content: RESUME_B, forJob: "greenhouse:9" });
+    const list = await call(app, "GET", "/api/resumes");
+    expect(list.body.map((r: Resume) => r.name)).toEqual(["Full-stack"]);
+  });
+
+  it("keeps at most 5 uploaded resumes (job versions don't count)", async () => {
+    const { app } = await setup();
+    for (let i = 1; i <= 5; i++) expect((await upload(app, `R${i}`, RESUME_A)).status).toBe(201);
+    const sixth = await upload(app, "R6", RESUME_A);
+    expect(sixth.status).toBe(400);
+    expect(sixth.body.error).toMatch(/up to 5 resumes/);
+    expect((await call(app, "POST", "/api/resumes/text", { name: "R6", content: RESUME_A })).status).toBe(400);
+    expect((await call(app, "POST", "/api/resumes/text", { name: "Job version", content: RESUME_B, forJob: "greenhouse:9" })).status).toBe(201);
+    await call(app, "DELETE", "/api/resumes/1");
+    expect((await upload(app, "R6", RESUME_A)).status).toBe(201);
+  });
+
+  it("a version made for one job never becomes the active resume", async () => {
+    const { app } = await setup();
+    const v = await call(app, "POST", "/api/resumes/text", { name: "Job version", content: RESUME_B, forJob: "greenhouse:9" });
+    expect(v.body.isActive).toBe(false);
+  });
 });

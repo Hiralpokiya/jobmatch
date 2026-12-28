@@ -17,6 +17,7 @@ export interface Application {
   appliedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  resume: { id: number; name: string } | null; // the resume used for this application
 }
 
 export interface NewApplication {
@@ -36,6 +37,7 @@ export interface ApplicationsStore {
   list(): Promise<Application[]>;
   create(input: NewApplication): Promise<Application>;
   updateStatus(id: number, status: Status): Promise<Application | null>; // null = no such id
+  attachResume(id: number, resumeId: number): Promise<Application | null>;
 }
 
 export function isStatus(value: unknown): value is Status {
@@ -60,14 +62,19 @@ function fromRow(r: Record<string, any>): Application {
     appliedAt: r.applied_at ? new Date(r.applied_at).toISOString() : null,
     createdAt: new Date(r.created_at).toISOString(),
     updatedAt: new Date(r.updated_at).toISOString(),
+    resume: r.resume_id ? { id: Number(r.resume_id), name: r.resume_name ?? "Resume" } : null,
   };
 }
+
+// Adds the resume's name to rows from a query named "a" (a CTE or the table itself).
+const WITH_RESUME = "SELECT a.*, r.name AS resume_name FROM a LEFT JOIN resumes r ON r.id = a.resume_id";
 
 // Every query includes "user_id = <you>", so one person can never see or change another's rows.
 export function pgStore(pool: pg.Pool, userId: number): ApplicationsStore {
   return {
     async list() {
-      const { rows } = await pool.query("SELECT * FROM applications WHERE user_id = $1 ORDER BY updated_at DESC", [userId]);
+      const { rows } = await pool.query(`SELECT a.*, r.name AS resume_name FROM applications a LEFT JOIN resumes r ON r.id = a.resume_id
+         WHERE a.user_id = $1 ORDER BY a.updated_at DESC`, [userId]);
       return rows.map(fromRow);
     },
 
@@ -92,13 +99,28 @@ export function pgStore(pool: pg.Pool, userId: number): ApplicationsStore {
     async updateStatus(id, status) {
       // COALESCE keeps the first applied date if you move a card back and forth.
       const { rows } = await pool.query(
-        `UPDATE applications
-            SET status = $2,
-                applied_at = CASE WHEN $2 = 'applied' THEN COALESCE(applied_at, now()) ELSE applied_at END,
-                updated_at = now()
-          WHERE id = $1 AND user_id = $3
-          RETURNING *`,
+        `WITH a AS (
+           UPDATE applications
+              SET status = $2,
+                  applied_at = CASE WHEN $2 = 'applied' THEN COALESCE(applied_at, now()) ELSE applied_at END,
+                  updated_at = now()
+            WHERE id = $1 AND user_id = $3
+            RETURNING *)
+         ${WITH_RESUME}`,
         [id, status, userId],
+      );
+      return rows[0] ? fromRow(rows[0]) : null;
+    },
+
+    async attachResume(id, resumeId) {
+      // The resume must belong to the same person (checked in the WHERE).
+      const { rows } = await pool.query(
+        `WITH a AS (
+           UPDATE applications SET resume_id = $2
+            WHERE id = $1 AND user_id = $3 AND EXISTS (SELECT 1 FROM resumes WHERE id = $2 AND user_id = $3)
+            RETURNING *)
+         ${WITH_RESUME}`,
+        [id, resumeId, userId],
       );
       return rows[0] ? fromRow(rows[0]) : null;
     },

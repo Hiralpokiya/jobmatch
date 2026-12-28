@@ -36,7 +36,7 @@ export function memoryResumes(): ResumeStore {
       return rows.find((r) => r.id === id) ?? null;
     },
     async create(name, filename, content, forJob = null) {
-      const r: Resume = { id: nextId++, name, filename, content, characters: content.length, isActive: !rows.some((x) => x.isActive), forJob, updatedAt: now() };
+      const r: Resume = { id: nextId++, name, filename, content, characters: content.length, isActive: !forJob && !rows.some((x) => x.isActive), forJob, updatedAt: now() };
       rows.push(r);
       return r;
     },

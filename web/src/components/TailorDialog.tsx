@@ -11,7 +11,7 @@ import { ResumePreview } from "./ResumePreview";
 interface Props {
   match: Match;
   onClose: () => void;
-  onContinue?: () => void; // when opened from Apply: "Save & continue to apply"
+  onContinue?: () => void; // when opened from Apply: "Continue to apply"
 }
 
 type Step = 1 | 2 | 3;
@@ -72,7 +72,7 @@ export function TailorDialog({ match, onClose, onContinue }: Props) {
     try {
       await saveResumeText(versionName, text, match.id);
       setSavedText(text);
-      setMessage(`Saved as "${versionName}". The autofill extension attaches it on this job's application.`);
+      setMessage(`Saved for this job. It shows on this application in Applications, and the autofill extension attaches it.`);
       return true;
     } catch (err) {
       setMessage((err as Error).message);
@@ -249,10 +249,10 @@ export function TailorDialog({ match, onClose, onContinue }: Props) {
 
           <div className="editor-actions">
             {onContinue && (
-              <button type="button" className="btn btn-primary" onClick={saveAndContinue} disabled={saving}>Save &amp; continue to apply →</button>
+              <button type="button" className="btn btn-primary" onClick={saveAndContinue} disabled={saving}>Continue to apply →</button>
             )}
             <button type="button" className={onContinue ? "btn" : "btn btn-primary"} onClick={save} disabled={saving}>
-              {saving ? "Saving…" : savedText === text ? "Saved ✓" : "Save as resume version"}
+              {saving ? "Saving…" : savedText === text ? "Saved ✓" : "Save for this job"}
             </button>
             <button type="button" className="btn" onClick={pdf}>Download PDF</button>
             <button type="button" className="btn" onClick={copy}>Copy text</button>
