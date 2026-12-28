@@ -1,7 +1,24 @@
 // The side panel. It follows the tab you're on: shows that job, people you know there,
 // and fills the application form when you click Autofill.
-const API = "http://127.0.0.1:4000/api";
-const APP = "http://localhost:5173";
+// Which JobMatch to talk to: the live site (default) or the app running on this computer.
+// Picked at the bottom of the panel and remembered in this extension's storage.
+const SERVERS = {
+  live: { label: "Live site", app: "https://jobmatch-uw55.onrender.com", api: "https://jobmatch-uw55.onrender.com/api" },
+  local: { label: "This computer", app: "http://localhost:5173", api: "http://127.0.0.1:4000/api" },
+};
+let serverKey = (() => { try { return localStorage.getItem("jobmatch.server") === "local" ? "local" : "live"; } catch { return "live"; } })();
+let API = SERVERS[serverKey].api;
+let APP = SERVERS[serverKey].app;
+
+// Points every "Open JobMatch" style link at the chosen server.
+function applyServer() {
+  API = SERVERS[serverKey].api;
+  APP = SERVERS[serverKey].app;
+  $("server").value = serverKey;
+  $("open-app").href = APP;
+  $("profile-link").href = `${APP}/profile`;
+  $("tailor").href = APP;
+}
 const $ = (id) => document.getElementById(id);
 // Application systems companies embed in their own career pages.
 const APPLICATION_SITES = [
@@ -24,13 +41,20 @@ $("ai-on").addEventListener("change", () => {
   try { localStorage.setItem("jobmatch.aiAnswers", $("ai-on").checked ? "on" : "off"); } catch { /* ignore */ }
 });
 
-// Calls the JobMatch API as you. When you sign in on the JobMatch website (localhost:5173), the
+// Calls the JobMatch API as you. When you sign in on the JobMatch website, the
 // server gives your browser a session cookie. The extension reads that cookie (the "cookies"
 // permission, for localhost only) and sends it as "Authorization: Bearer <token>".
 async function api(path, init = {}) {
   const cookie = await chrome.cookies.get({ url: APP, name: "jm_session" }).catch(() => null);
   const headers = { ...(init.headers || {}), ...(cookie ? { Authorization: `Bearer ${cookie.value}` } : {}) };
-  const res = await fetch(`${API}${path}`, { ...init, headers });
+  // The free live server sleeps when idle and takes up to a minute to wake: say so instead of looking stuck.
+  const slow = serverKey === "live" ? setTimeout(() => { $("who").textContent = "Waking up JobMatch… (up to a minute)"; }, 3000) : null;
+  let res;
+  try {
+    res = await fetch(`${API}${path}`, { ...init, headers, signal: AbortSignal.timeout(90_000) });
+  } finally {
+    if (slow) clearTimeout(slow);
+  }
   if (res.status === 401) throw new Error(`Sign in to JobMatch first: open ${APP}, sign in, then click the JobMatch icon again.`);
   return res;
 }
@@ -67,9 +91,14 @@ async function loadYou() {
     $("profile-dot").hidden = !!(name && profile.email);
     $("fill").disabled = !(name && profile.email);
     if (!name || !profile.email) showError("Fill in your profile first: open \"Your autofill information\" below.");
-  } catch {
+  } catch (err) {
     $("who").textContent = "Not connected";
-    showError("Can't reach JobMatch. Start the server (cd ~/jobmatch/server && npm run dev), then click Refresh.");
+    const msg = err instanceof Error ? err.message : "";
+    showError(msg.startsWith("Sign in")
+      ? msg
+      : serverKey === "live"
+        ? "Can't reach the live JobMatch right now. Wait a moment and click Refresh."
+        : "Can't reach JobMatch on this computer. Start the server (cd ~/jobmatch/server && npm run dev), then click Refresh.");
     return false;
   }
   try {
@@ -326,9 +355,17 @@ chrome.tabs.onActivated.addListener(() => loadPage());
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (tabId === currentTab?.id && (change.url || change.status === "complete")) loadPage();
 });
+$("server").addEventListener("change", async () => {
+  serverKey = $("server").value === "local" ? "local" : "live";
+  try { localStorage.setItem("jobmatch.server", serverKey); } catch { /* ignore */ }
+  applyServer();
+  showError("");
+  if (await loadYou()) loadPage();
+});
 $("refresh").addEventListener("click", async () => {
   showError("");
   if (await loadYou()) loadPage();
 });
 
+applyServer();
 loadYou().then((ok) => ok && loadPage());

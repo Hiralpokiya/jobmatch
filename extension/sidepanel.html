@@ -59,19 +59,26 @@
 
   <!-- Your info -->
   <section class="card list">
-    <a class="row" href="http://localhost:5173/profile" target="_blank" rel="noreferrer">
+    <a id="profile-link" class="row" href="#" target="_blank" rel="noreferrer">
       <span>Your autofill information</span><span id="profile-dot" class="dot" hidden></span><span aria-hidden="true">›</span>
     </a>
     <div class="row-block">
       <span class="label">Resume to attach</span>
       <span id="resume-name" class="muted">Loading…</span>
       <span id="resume-why" class="muted small"></span>
-      <a id="tailor" class="secondary" href="http://localhost:5173/" target="_blank" rel="noreferrer">Tailor resume for this job</a>
+      <a id="tailor" class="secondary" href="#" target="_blank" rel="noreferrer">Tailor resume for this job</a>
     </div>
   </section>
 
   <footer>
-    <a href="http://localhost:5173/" target="_blank" rel="noreferrer">Open JobMatch</a>
+    <a id="open-app" href="#" target="_blank" rel="noreferrer">Open JobMatch</a>
+    <label class="server-pick">
+      <span class="sr-only">JobMatch server</span>
+      <select id="server">
+        <option value="live">Live site</option>
+        <option value="local">This computer</option>
+      </select>
+    </label>
     <button id="refresh" type="button" class="link">Refresh</button>
   </footer>
 
