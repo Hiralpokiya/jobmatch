@@ -32,7 +32,8 @@ import { pgProfileStore, profileRouter, type ProfileStore } from "./profile.js";
 import { boardFromUrl, greenhouseId, jobUrlKey } from "./urls.js";
 import { collectAdzuna, type AdzunaSearch } from "./sources/adzuna.js";
 import { loadCollected, saveCollected, type Collected } from "./jobCache.js";
-import { pgUserStore, type User, type UserStore } from "./auth.js";
+import { clearedCookie, pgUserStore, type User, type UserStore } from "./auth.js";
+import { revokeToken } from "./gmail.js";
 import { authRouter, requireUser, sessionUser, userOf, type CurrentUser } from "./authRoutes.js";
 import { googleConfig, type GoogleConfig } from "./google.js";
 import { aiLimit, aiLimitConfig, pgAiUsageStore, type AiLimitConfig, type AiUsageStore } from "./aiLimit.js";
@@ -220,6 +221,29 @@ export function createApp(deps: AppDeps = {}) {
     if (!full) return null;
     return (await store.create(full.name, full.filename, full.content, jobId)).id;
   }
+  // DELETE /api/account { email } -> deletes your account and all your data right away.
+  // You type your email to confirm, so a stray click (or another site) can't do it.
+  app.delete("/api/account", async (req, res) => {
+    const user = userOf(res);
+    if (String(req.body?.email ?? "").trim().toLowerCase() !== user.email) {
+      return void res.status(400).json({ error: "Type your account email to confirm." });
+    }
+    try {
+      // Cancel Gmail access at Google first (best effort), then delete everything.
+      const inbox = inboxFor(user.id);
+      const account = await inbox.account().catch(() => null);
+      if (account) {
+        const token = await box().then((b) => b.open(account.sealedToken)).catch(() => null);
+        if (token) await revokeToken(token, deps.fetchFn);
+      }
+      await users.deleteUser(user.id);
+      res.setHeader("Set-Cookie", clearedCookie(req.secure));
+      res.json({ deleted: true });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
   app.use("/api/applications", forUser((u) => applicationsRouter(applicationsFor(u.id), (jobId) => resumeForJob(u.id, jobId))));
   // Changing your active resume clears your cached matches, so the next load re-scores against it.
   app.use("/api/resumes", forUser((u) => resumesRouter(resumesFor(u.id), async () => clearFor(u.id))));

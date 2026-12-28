@@ -719,3 +719,12 @@ a.app-resume:hover { text-decoration: underline; }
 .legal footer { margin-top: 40px; font-size: 13px; }
 .auth-legal { margin: 0; text-align: center; font-size: 12px; color: var(--muted); }
 .auth-legal a { color: var(--muted); }
+
+/* Delete account */
+.danger-zone { margin-top: 28px; padding: 20px; border: 1px solid #f1c4bf; border-radius: var(--radius); background: #fffafa; display: flex; flex-direction: column; gap: 12px; }
+.danger-zone h2 { margin: 0; font-size: 18px; color: #b42318; }
+.danger-zone p { margin: 0; font-size: 14px; line-height: 1.5; }
+.danger-zone > .btn { align-self: flex-start; }
+.danger-confirm { display: flex; flex-direction: column; gap: 12px; max-width: 420px; }
+.danger-confirm .result { margin: 0; }
+.btn-danger:not(:disabled) { color: #b42318; }

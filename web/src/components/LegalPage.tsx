@@ -1,6 +1,6 @@
 // Public pages (no sign-in needed): /privacy and /terms. Google's consent screen links to them.
 // Plain and honest: what JobMatch stores, why, who else sees it, and how to delete it.
-const CONTACT = "hiralpokiya1406@gmail.com";
+const ISSUES = "https://github.com/Hiralpokiya/jobmatch/issues";
 const UPDATED = "December 28, 2026";
 
 function Privacy() {
@@ -33,14 +33,15 @@ function Privacy() {
       <h2>Your choices</h2>
       <ul>
         <li><b>Disconnect Gmail</b> any time from the Inbox: it cancels the access at Google and deletes the saved emails. You can also remove access in your Google Account under Security, Third-party access.</li>
-        <li><b>Delete resumes and applications</b> in the app. To delete your whole account, email <a href={`mailto:${CONTACT}`}>{CONTACT}</a> and it will be deleted within 7 days.</li>
+        <li><b>Delete resumes and applications</b> in the app any time.</li>
+        <li><b>Delete your account</b> in Profile &amp; autofill, under Delete account. It removes your account and everything in it right away, including saved emails, and cancels Gmail access.</li>
       </ul>
 
       <h2>Security</h2>
       <p>Passwords are hashed, sign-in uses secure HttpOnly cookies, Gmail tokens are encrypted (AES-256-GCM), and every database query is limited to your own account.</p>
 
       <h2>Contact</h2>
-      <p>Questions: <a href={`mailto:${CONTACT}`}>{CONTACT}</a></p>
+      <p>Questions or problems: <a href={ISSUES} target="_blank" rel="noreferrer">open an issue on GitHub</a>.</p>
     </>
   );
 }
@@ -58,7 +59,7 @@ function Terms() {
         <li>The service may change, have limits (such as the daily AI limit), or stop at any time. No guarantees are made about availability or results.</li>
         <li>Accounts that abuse the service may be removed.</li>
       </ul>
-      <p>See the <a href="/privacy">privacy policy</a> for how data is handled. Contact: <a href={`mailto:${CONTACT}`}>{CONTACT}</a></p>
+      <p>See the <a href="/privacy">privacy policy</a> for how data is handled. Questions: <a href={ISSUES} target="_blank" rel="noreferrer">open an issue on GitHub</a>.</p>
     </>
   );
 }

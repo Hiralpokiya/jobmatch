@@ -216,3 +216,8 @@ export const markEmailRead = async (id: number): Promise<void> => { await json(a
 export const markAllEmailsRead = async (): Promise<void> => { await json(await fetch("/api/inbox/read-all", { method: "POST" })); };
 export const undoEmailChange = async (id: number): Promise<{ application: Application }> => json(await fetch(`/api/inbox/${id}/undo`, { method: "POST" }));
 export const disconnectGmail = async (): Promise<void> => { await json(await fetch("/api/gmail", { method: "DELETE" })); };
+
+// Deletes your account and all your data. You type your email to confirm.
+export async function deleteAccount(email: string): Promise<void> {
+  await json(await fetch("/api/account", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) }));
+}

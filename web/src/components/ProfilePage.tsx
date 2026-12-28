@@ -1,7 +1,7 @@
 // Profile page: the answers the JobMatch Autofill extension types into application forms.
 // "Fill from my resume" copies what it can find (email, phone, LinkedIn, GitHub) from your active resume.
 import { useEffect, useState, type FormEvent } from "react";
-import { fetchProfile, fetchResumeById, fetchResumes, saveProfile } from "../api";
+import { deleteAccount, fetchProfile, fetchResumeById, fetchResumes, saveProfile } from "../api";
 import type { Profile } from "../types";
 
 type Key = keyof Profile;
@@ -196,6 +196,49 @@ export function ProfilePage() {
           <li>Pin <b>JobMatch Autofill</b> from the puzzle-piece menu.</li>
         </ol>
       </details>
+      {import.meta.env.VITE_DEMO !== "true" && <DeleteAccount />}
     </form>
+  );
+}
+
+// Danger zone: delete the account and everything in it. Typing your email confirms you mean it.
+function DeleteAccount() {
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteAccount(email);
+      window.location.href = "/"; // back to the sign-in page
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="danger-zone" aria-labelledby="delete-title">
+      <h2 id="delete-title">Delete account</h2>
+      <p className="muted">Deletes your account and everything in it right away: resumes, applications, profile answers, connections and saved emails. Gmail access is cancelled. This can't be undone.</p>
+      {!open ? (
+        <button type="button" className="btn btn-danger" onClick={() => setOpen(true)}>Delete my account…</button>
+      ) : (
+        <div className="danger-confirm">
+          <label className="field">
+            Type your account email to confirm
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" autoFocus />
+          </label>
+          {error && <p className="result blocked" role="alert">{error}</p>}
+          <div className="actions">
+            <button type="button" className="btn btn-danger" onClick={() => void remove()} disabled={busy || !email.trim()}>{busy ? "Deleting…" : "Delete everything"}</button>
+            <button type="button" className="btn" onClick={() => { setOpen(false); setEmail(""); setError(null); }}>Cancel</button>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

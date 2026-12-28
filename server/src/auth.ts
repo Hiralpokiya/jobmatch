@@ -98,6 +98,7 @@ export interface UserStore {
   createSession(userId: number, days?: number): Promise<string>; // returns the raw token (only time we see it)
   userForToken(token: string): Promise<User | null>;
   deleteSession(token: string): Promise<void>;
+  deleteUser(id: number): Promise<void>;       // the account and everything in it (ON DELETE CASCADE)
 }
 
 export class DuplicateEmailError extends Error {}
@@ -169,6 +170,11 @@ export function pgUserStore(pool: pg.Pool): UserStore {
     },
     async deleteSession(token) {
       await pool.query("DELETE FROM sessions WHERE token_hash = $1", [tokenHash(token)]);
+    },
+    async deleteUser(id) {
+      // Every table that holds your data references users(id) ON DELETE CASCADE, so this one
+      // statement also deletes sessions, resumes, applications, profile, connections, Gmail access and emails.
+      await pool.query("DELETE FROM users WHERE id = $1", [id]);
     },
   };
 }

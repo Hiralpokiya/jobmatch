@@ -29,6 +29,7 @@ function memoryUsers(): UserStore & { sessions: Map<string, number> } {
     async createSession(userId) { const t = newToken(); sessions.set(tokenHash(t), userId); return t; },
     async userForToken(token) { const id = sessions.get(tokenHash(token)); const r = rows.find((u) => u.id === id); return r ? pub(r) : null; },
     async deleteSession(token) { sessions.delete(tokenHash(token)); },
+    async deleteUser(id) { const i = rows.findIndex((u) => u.id === id); if (i >= 0) rows.splice(i, 1); for (const [k, v] of sessions) if (v === id) sessions.delete(k); },
   };
 }
 
@@ -313,5 +314,23 @@ describe("Google redirect URI", () => {
   });
   it("defaults to the local app", () => {
     expect(redirectUriFrom({})).toBe(`http://localhost:5173${CB}`);
+  });
+});
+
+describe("delete account", () => {
+  it("needs your email typed to confirm, then deletes the account and signs you out", async () => {
+    const { app, users } = setup();
+    const call = browser(app);
+    await call("POST", "/api/auth/signup", ADA);
+    expect((await call("DELETE", "/api/account", { email: "wrong@example.com" })).status).toBe(400);
+    const del = await call("DELETE", "/api/account", { email: "ADA@example.com " });
+    expect(del.body).toEqual({ deleted: true });
+    expect((await call("GET", "/api/auth/me")).body.user).toBeNull();
+    expect(await users.byEmail("ada@example.com")).toBeNull();
+    // the same email can sign up fresh afterwards
+    expect((await call("POST", "/api/auth/signup", ADA)).status).toBe(201);
+  });
+  it("needs to be signed in", async () => {
+    expect((await browser(setup().app)("DELETE", "/api/account", { email: "ada@example.com" })).status).toBe(401);
   });
 });
