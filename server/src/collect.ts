@@ -14,7 +14,12 @@ export interface Company {
   name: string;
   ats: "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "workable";
   board: string;
+  discovered?: boolean; // found through the SimplifyJobs lists (not in companies.json)
 }
+
+// For auto-discovered companies we keep only recent tech jobs: their full boards can be huge
+// (thousands of sales, ops... roles), and a small server can't hold them all.
+export type Keep = (job: Job, company: Company) => boolean;
 
 const FETCHERS: Record<Company["ats"], Fetcher> = {
   greenhouse: greenhouse.fetchJobs,
@@ -33,11 +38,12 @@ export interface Timing {
 }
 
 // One failing company must not stop the whole run, so errors are collected, not thrown.
-export async function collect(companies: Company[], fetchFn: typeof fetch = fetch) {
+export async function collect(companies: Company[], fetchFn: typeof fetch = fetch, keep?: Keep) {
   const results = await mapLimit(companies, BOARDS_AT_ONCE, async (c) => {
     const start = Date.now();
     try {
-      const found = await FETCHERS[c.ats](c.board, c.name, fetchFn);
+      const all = await FETCHERS[c.ats](c.board, c.name, fetchFn);
+      const found = keep && c.discovered ? all.filter((j) => keep(j, c)) : all;
       return { jobs: found, error: null as string | null, timing: { name: c.name, ms: Date.now() - start, jobs: found.length } };
     } catch (err) {
       return { jobs: [], error: `${c.name}: ${(err as Error).message}`, timing: { name: c.name, ms: Date.now() - start, jobs: 0 } };

@@ -1,0 +1,12 @@
+[
+  {
+    "name": "New grad roles (SimplifyJobs)",
+    "kind": "newgrad",
+    "url": "https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json"
+  },
+  {
+    "name": "Internships (SimplifyJobs)",
+    "kind": "internship",
+    "url": "https://raw.githubusercontent.com/SimplifyJobs/Summer2026-Internships/dev/.github/scripts/listings.json"
+  }
+]

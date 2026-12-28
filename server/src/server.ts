@@ -13,7 +13,9 @@
 // Everything under /api except /api/auth needs a signed-in user, and only ever sees that user's data.
 import { readFile } from "node:fs/promises";
 import express, { type Router } from "express";
-import { collect, type Company } from "./collect.js";
+import { collect, type Company, type Keep } from "./collect.js";
+import { atsFromUrl, discoverBoards, fetchList, openEntries, toJobs, type ListSource, type SimplifyEntry } from "./sources/simplify.js";
+import { roleOf } from "./roles.js";
 import { buildMatches, optionsKey, parseFilterOptions, parseSort, sortMatches, DEFAULT_OPTIONS, type FilterOptions, type MatchesResponse, type Stage } from "./matches.js";
 import type { Job } from "./models.js";
 import { knownVectors, openAIEmbed, pgEmbedCache, warmVectors } from "./embeddings.js";
@@ -86,12 +88,22 @@ function collectNow(): Promise<Collected> {
       ? { appId: process.env.ADZUNA_APP_ID, appKey: process.env.ADZUNA_APP_KEY }
       : null;
     const searches: AdzunaSearch[] = keys ? JSON.parse(await readFile(new URL("../searches.json", import.meta.url), "utf8")) : [];
+    // 1. The SimplifyJobs new-grad / internship lists: their jobs, and the companies they point to.
+    const lists = await gatherLists(companies);
+    // 2. Every company board (ours + auto-discovered) and Adzuna, at the same time.
     const [boards, adzuna] = await Promise.all([
-      collect(companies),
+      collect([...companies, ...lists.discovered], fetch, keepDiscovered),
       keys ? collectAdzuna(searches, keys) : Promise.resolve({ jobs: [], errors: [] }),
     ]);
-    const jobs = [...boards.jobs, ...adzuna.jobs];
-    const errors = [...boards.errors, ...adzuna.errors];
+    // 3. A list job that we also got from the company's own board is dropped: the board version has the full description.
+    const onBoards = new Set(boards.jobs.map((j) => `${j.source}:${j.externalId}`));
+    const fromLists = lists.jobs.filter((j) => {
+      const a = atsFromUrl(j.url);
+      return !(a?.jobId && onBoards.has(`${a.ats}:${a.jobId}`));
+    });
+    const jobs = [...boards.jobs, ...adzuna.jobs, ...fromLists];
+    const errors = [...boards.errors, ...adzuna.errors, ...lists.errors];
+    console.log(`Lists: ${lists.jobs.length} open jobs (${fromLists.length} kept), ${lists.discovered.length} companies auto-discovered`);
     // Safety net: if the job boards were unreachable (network trouble), this run finds far fewer jobs.
     // Don't let a bad run replace a good collection: keep the old jobs and report the problem.
     if (collected && jobs.length < collected.jobs.length * 0.5) {
@@ -100,7 +112,7 @@ function collectNow(): Promise<Collected> {
       return collected;
     }
     if (!jobs.length) throw new Error(`Couldn't reach any job board (${errors.length} failed). Try again in a minute.`);
-    const fresh: Collected = { jobs, errors, companies: companies.length, searches: searches.length, at: Date.now() };
+    const fresh: Collected = { jobs, errors, companies: companies.length + lists.discovered.length, searches: searches.length, at: Date.now() };
     collected = fresh;
     void prepare(jobs);
     // Shows where the time went, so slow boards are easy to spot.
@@ -112,6 +124,32 @@ function collectNow(): Promise<Collected> {
     return fresh;
   })().finally(() => { collecting = null; });
   return collecting;
+}
+
+// Auto-discovered companies: keep only tech roles posted in the last 3 weeks (their boards can be huge).
+const DISCOVERED_ROLES = new Set(["Software Engineering", "Data Engineering & Analytics", "Data Science & ML", "Design (UX/UI)", "Product Management", "Security", "IT Operations"]);
+const keepDiscovered: Keep = (job) =>
+  DISCOVERED_ROLES.has(roleOf(job.title)) && !!job.postedAt && Date.now() - job.postedAt.getTime() <= 21 * 86_400_000;
+
+// Reads the job lists in lists.json (SimplifyJobs). A list that fails is skipped; the rest still work.
+async function gatherLists(companies: Company[]): Promise<{ jobs: Job[]; discovered: Company[]; errors: string[] }> {
+  const sources: ListSource[] = JSON.parse(await readFile(new URL("../lists.json", import.meta.url), "utf8").catch(() => "[]"));
+  const jobs: Job[] = [];
+  const entries: SimplifyEntry[] = [];
+  const errors: string[] = [];
+  await Promise.all(sources.map(async (src) => {
+    try {
+      const open = openEntries(await fetchList(src));
+      entries.push(...open);
+      jobs.push(...toJobs(open, src));
+    } catch (err) {
+      errors.push((err as Error).message);
+    }
+  }));
+  // Same posting on both lists: keep one.
+  const unique = [...new Map(jobs.map((j) => [j.url, j])).values()];
+  const max = Number(process.env.DISCOVER_MAX_COMPANIES ?? 120);
+  return { jobs: unique, discovered: max > 0 ? discoverBoards(entries, companies, max) : [], errors };
 }
 
 // Loads the saved collection into memory (called once at startup, and on the first request).
