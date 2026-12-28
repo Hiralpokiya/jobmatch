@@ -19,7 +19,7 @@ import { atsFromUrl, discoverBoards, fetchList, openEntries, toJobs, type ListSo
 import { roleOf } from "./roles.js";
 import { buildMatches, optionsKey, parseFilterOptions, parseSort, sortMatches, DEFAULT_OPTIONS, type FilterOptions, type MatchesResponse, type Stage } from "./matches.js";
 import type { Job } from "./models.js";
-import { knownVectors, openAIEmbed, pgEmbedCache, warmVectors } from "./embeddings.js";
+import { embedKey, knownVectorsByKey, openAIEmbed, pgEmbedCache, warmVectors } from "./embeddings.js";
 import { rankMatches } from "./rank.js";
 import { fitForScore } from "./fit.js";
 import { scorePastedJob, type PastedJob, type ScoreResult } from "./score.js";
@@ -38,7 +38,8 @@ import { type Collected } from "./jobCache.js";
 import { layeredJobStore, pgJobStore } from "./jobStore.js";
 import { clearedCookie, pgUserStore, type User, type UserStore } from "./auth.js";
 import { prepareFacts } from "./filters.js";
-import { cachedSkills } from "./keywords.js";
+import { extractSkills } from "./keywords.js";
+import { compactText } from "./text.js";
 import { revokeToken } from "./gmail.js";
 import { authRouter, requireUser, sessionUser, userOf, type CurrentUser } from "./authRoutes.js";
 import { googleConfig, type GoogleConfig } from "./google.js";
@@ -79,6 +80,37 @@ export const liveEmbed = (apiKey: string) => openAIEmbed(apiKey, fetch, pgEmbedC
 // the top; shorter text = cheaper and faster to score thousands of jobs).
 const jobText = (j: Job) => `${j.title}\n${j.description.slice(0, 3000)}`;
 
+// Per job, worked out once per collection: its embedding key and the skills it names.
+// (Building every job's text again on each page load cost ~100 MB per request with 11,000 jobs.)
+const inputs = new WeakMap<Job, { key: string; skills: string[] }>();
+// The embedding key comes from the ORIGINAL text (before compactJobs changes punctuation), so every
+// score already saved in the database still matches and nothing has to be scored again.
+const originalKeys = new WeakMap<Job, string>();
+function inputsOf(job: Job) {
+  let found = inputs.get(job);
+  if (!found) {
+    const text = jobText(job);
+    found = { key: originalKeys.get(job) ?? embedKey(text), skills: extractSkills(text) };
+    inputs.set(job, found);
+  }
+  return found;
+}
+// Jobs by match id ("greenhouse:123"), rebuilt when the collection changes.
+let index: { at: number; byId: Map<string, Job> } | null = null;
+function jobById(c: Collected): Map<string, Job> {
+  if (index?.at !== c.at) index = { at: c.at, byId: new Map(c.jobs.map((j) => [`${j.source}:${j.externalId}`, j])) };
+  return index.byId;
+}
+// Smaller copies of what's kept in memory: plain punctuation, capped length (see compactText).
+function compactJobs(jobs: Job[]) {
+  for (const j of jobs) {
+    originalKeys.set(j, embedKey(jobText(j)));
+    j.title = compactText(j.title, 300);
+    j.description = compactText(j.description);
+    j.location = compactText(j.location, 500);
+  }
+}
+
 // Downloads every job board + Adzuna (10-60 s), keeps the result in memory and saves it to the database.
 function collectNow(): Promise<Collected> {
   collecting ??= (async () => {
@@ -103,6 +135,7 @@ function collectNow(): Promise<Collected> {
       return !(a?.jobId && onBoards.has(`${a.ats}:${a.jobId}`));
     });
     const jobs = [...boards.jobs, ...adzuna.jobs, ...fromLists];
+    compactJobs(jobs);
     const errors = summarizeErrors([...boards.errors, ...adzuna.errors, ...lists.errors]);
     console.log(`Lists: ${lists.jobs.length} open jobs (${fromLists.length} kept), ${lists.discovered.length} companies auto-discovered`);
     console.log(`Memory after collecting: ${memoryNote()}`);
@@ -177,6 +210,7 @@ export async function warmUp(): Promise<void> {
   const started = Date.now();
   collected = await jobStore().load();
   if (collected) {
+    compactJobs(collected.jobs);
     console.log(`Loaded ${collected.jobs.length} saved jobs in ${((Date.now() - started) / 1000).toFixed(1)}s (collected ${new Date(collected.at).toISOString()})`);
     void prepare(collected.jobs);
   }
@@ -186,7 +220,7 @@ export async function warmUp(): Promise<void> {
 // visitor after a restart or a new collection doesn't wait for it.
 async function prepare(jobs: Job[]) {
   const started = Date.now();
-  await prepareFacts(jobs, (j) => cachedSkills(jobText(j)));
+  await prepareFacts(jobs, inputsOf);
   console.log(`Prepared ${jobs.length} jobs in ${((Date.now() - started) / 1000).toFixed(1)}s (${memoryNote()})`);
 }
 
@@ -223,13 +257,19 @@ export const liveLoader: Loader = async (options, fresh, resume) => {
   }
   // Every job gets a match score. Job embeddings come only from what's already scored (memory or database),
   // so this never waits for OpenAI; the rest are scored in the background and show up on the next load.
-  const jobTexts = new Map(jobs.map((j) => [`${j.source}:${j.externalId}`, jobText(j)]));
+  const byId = jobById(collected);
+  const prepared = {
+    key: (id: string) => { const j = byId.get(id); return j ? inputsOf(j).key : ""; },
+    skills: (id: string) => { const j = byId.get(id); return j ? inputsOf(j).skills : []; },
+  };
   try {
     const store = pgEmbedCache(pool());
     let pending = 0;
-    result.matches = await rankMatches(result.matches, jobTexts, resume, liveEmbed(apiKey), async (texts) => {
-      const vectors = await knownVectors(texts, store);
-      const missing = texts.filter((_, i) => !vectors[i]);
+    const ids = result.matches.map((m) => m.id);
+    result.matches = await rankMatches(result.matches, prepared, resume, liveEmbed(apiKey), async (keys) => {
+      const vectors = await knownVectorsByKey(keys, store);
+      // Texts are built only for the jobs still to be scored, and only while they're being scored.
+      const missing = ids.flatMap((id, i): [string, string][] => (vectors[i] || !byId.has(id) ? [] : [[keys[i], jobText(byId.get(id)!)]]));
       pending = missing.length;
       if (missing.length) void warmVectors(apiKey, missing, store).catch((err) => console.warn(`Background scoring stopped: ${(err as Error).message}`));
       return vectors;

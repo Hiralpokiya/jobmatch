@@ -93,6 +93,15 @@ async function fromStore(store: EmbedCache, hashes: string[]) {
   }
 }
 
+// The key an embedding is stored under for this text (same clipping as everywhere else).
+export const embedKey = (text: string) => textHash(text.slice(0, MAX_CHARS));
+
+// Like knownVectors, when the caller already has the keys (no need to keep the texts around).
+export async function knownVectorsByKey(keys: string[], store: EmbedCache): Promise<(Float32Array | null)[]> {
+  await fromStore(store, keys);
+  return keys.map((h) => memory.get(h) ?? null);
+}
+
 // Embeddings already known (memory or database) — never calls OpenAI, so it's always fast.
 // Texts not scored yet come back as null.
 export async function knownVectors(texts: string[], store: EmbedCache): Promise<(Float32Array | null)[]> {
@@ -103,10 +112,13 @@ export async function knownVectors(texts: string[], store: EmbedCache): Promise<
 
 // Scores texts that have no embedding yet, in the background, 100 at a time (one run at a time).
 let warming: Promise<void> | null = null;
-export function warmVectors(apiKey: string, texts: string[], store: EmbedCache, fetchFn: typeof fetch = fetch): Promise<void> {
+// Takes texts, or [key, text] pairs to save each result under a key of the caller's choosing
+// (the server keys jobs by their original text, then sends the shorter cleaned-up text).
+export function warmVectors(apiKey: string, texts: string[] | [string, string][], store: EmbedCache, fetchFn: typeof fetch = fetch): Promise<void> {
   if (warming) return warming;
   warming = (async () => {
-    const clipped = [...new Map(texts.map((t) => t.slice(0, MAX_CHARS)).map((t) => [textHash(t), t])).entries()];
+    const pairs = texts.map((t): [string, string] => (typeof t === "string" ? [embedKey(t), t.slice(0, MAX_CHARS)] : [t[0], t[1].slice(0, MAX_CHARS)]));
+    const clipped = [...new Map(pairs).entries()];
     await fromStore(store, clipped.map(([h]) => h));
     const missing = clipped.filter(([h]) => !memory.has(h));
     if (!missing.length) return;

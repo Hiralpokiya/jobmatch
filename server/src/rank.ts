@@ -7,29 +7,43 @@ import { cosine } from "./similarity.js";
 import type { EmbedFn, Vector } from "./embeddings.js";
 import type { Match } from "./matches.js";
 import { fitLabels } from "./fit.js";
-import { cachedSkills, reportFromSkills } from "./keywords.js";
+import { cachedSkills, reportFromList } from "./keywords.js";
 
 const SIMILARITY_WEIGHT = 0.6;
 const SKILLS_WEIGHT = 0.4;
 
+// What ranking needs per job, prepared once per collection by the server (instead of building every
+// job's text again on each request): the embedding key and the skills the job names.
+export interface JobInputs {
+  key(id: string): string;
+  skills(id: string): string[];
+}
+
 export async function rankMatches(
   matches: Match[],
-  jobTexts: Map<string, string>, // match id -> "title + description"
+  jobTexts: Map<string, string> | JobInputs, // match id -> "title + description", or prepared inputs
   resume: string,
   embed: EmbedFn,
   // Optional: where job embeddings come from. Lets the server use only the ones already scored
   // (null = still being scored in the background) so a page never waits for OpenAI.
-  jobVectors?: (texts: string[]) => Promise<(Vector | null)[]>,
+  // Gets the job texts, or with prepared JobInputs, the embedding keys.
+  jobVectors?: (textsOrKeys: string[]) => Promise<(Vector | null)[]>,
 ): Promise<Match[]> {
   if (matches.length === 0) return matches;
-  const texts = matches.map((m) => jobTexts.get(m.id) ?? m.title);
+  const prepared = jobTexts instanceof Map ? null : jobTexts;
+  const texts = prepared ? null : matches.map((m) => (jobTexts as Map<string, string>).get(m.id) ?? m.title);
+  const jobSkills = (i: number) => (prepared ? prepared.skills(matches[i].id) : cachedSkills(texts![i]));
   let resumeVec: Vector;
   let jobVecs: (Vector | null)[];
-  if (jobVectors) {
+  if (prepared) {
+    if (!jobVectors) throw new Error("rankMatches: prepared inputs need jobVectors");
     [resumeVec] = await embed([resume]);
-    jobVecs = await jobVectors(texts);
+    jobVecs = await jobVectors(matches.map((m) => prepared.key(m.id)));
+  } else if (jobVectors) {
+    [resumeVec] = await embed([resume]);
+    jobVecs = await jobVectors(texts!);
   } else {
-    [resumeVec, ...jobVecs] = await embed([resume, ...texts]);
+    [resumeVec, ...jobVecs] = await embed([resume, ...texts!]);
   }
   const similarity = jobVecs.map((v) => (v ? cosine(resumeVec, v) : null));
 
@@ -42,7 +56,7 @@ export async function rankMatches(
 
   const have = new Set(cachedSkills(resume)); // read the resume once, not once per job
   const scored = matches.map((m, i) => {
-    const report = reportFromSkills(have, texts[i]);
+    const report = reportFromList(have, jobSkills(i));
     const total = report.matched.length + report.missing.length;
     const coverage = total ? report.matched.length / total : 0.5; // job names no known skills: neutral
     const score = SIMILARITY_WEIGHT * spread(similarity[i]) + SKILLS_WEIGHT * coverage;

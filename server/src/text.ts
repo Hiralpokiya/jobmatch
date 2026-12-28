@@ -38,3 +38,22 @@ export function htmlToReadableText(raw: string | null | undefined): string {
     .replace(/^• *$/gm, "")     // empty bullets
     .trim();
 }
+
+// Job descriptions are the biggest thing the server keeps in memory. JavaScript stores a string with
+// 2 bytes per letter as soon as it has one character outside Latin-1, and job posts are full of curly
+// quotes and long dashes. Swapping those for plain ones (and capping the length) halves the memory.
+const PLAIN: Record<string, string> = {
+  "\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'", "\u2032": "'",
+  "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u2033": '"',
+  "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2015": "-", "\u2212": "-",
+  "\u2022": "-", "\u25cf": "-", "\u25aa": "-", "\u2023": "-", "\u2043": "-",
+  "\u2026": "...", "\u00a0": " ", "\u2002": " ", "\u2003": " ", "\u2009": " ", "\u200a": " ", "\u202f": " ",
+  "\u200b": "", "\u200c": "", "\u200d": "", "\ufeff": "", "\u2122": "(TM)",
+};
+const FANCY = new RegExp(`[${Object.keys(PLAIN).join("")}]`, "g");
+const LATIN1 = /^[\x00-\xff]*$/;
+export function compactText(text: string, max = 12_000): string {
+  const plain = (text.length > max ? text.slice(0, max) : text).replace(FANCY, (c) => PLAIN[c] ?? c);
+  // Rebuild as a 1-byte string when every character fits (V8 keeps the 2-byte form otherwise).
+  return LATIN1.test(plain) ? Buffer.from(plain, "latin1").toString("latin1") : plain;
+}

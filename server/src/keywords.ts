@@ -125,7 +125,11 @@ export function cachedSkills(text: string): string[] {
 
 // Like keywordReport, when you already have the resume's skills (rank all jobs: read the resume once).
 export function reportFromSkills(have: Set<string>, jobText: string): KeywordReport {
-  const wanted = cachedSkills(jobText);
+  return reportFromList(have, cachedSkills(jobText));
+}
+
+// Same, from the job's skills already read once (the server keeps them per job).
+export function reportFromList(have: Set<string>, wanted: string[]): KeywordReport {
   const matched = wanted.filter((s) => have.has(s));
   const missing = wanted.filter((s) => !have.has(s));
   return { matched, missing, coverage: wanted.length ? Number((matched.length / wanted.length).toFixed(2)) : 0 };
