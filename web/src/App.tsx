@@ -104,7 +104,7 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
-  // Real app: fetch every job board again. Demo (no server): reload the snapshot, with a short pause so the click visibly does something.
+  // Real app: fetch every job board again. Demo: fetch live jobs from /api/demo-live (see demo/demoApi.ts).
   async function runCollector() {
     if (import.meta.env.VITE_DEMO === "true") {
       setLoading(true);
@@ -180,7 +180,7 @@ export default function App() {
       <main className="main">
         {import.meta.env.VITE_DEMO === "true" && (
           <div className="demo-banner" role="note">
-            <b>Live demo.</b> Real public job postings (snapshot) and a fictional resume. Upload your own on the Resumes page: it's read in your browser and never sent anywhere. Changes reset when you refresh, and AI features show sample results.
+            <b>Live demo.</b> Real job postings, fetched live from company job boards (refreshed every 10 minutes), and a fictional resume. Upload your own on the Resumes page: it's read in your browser and never sent anywhere. Changes reset when you refresh, and AI features show sample results.
             <a href="https://github.com/Hiralpokiya/jobmatch" target="_blank" rel="noreferrer">See the code on GitHub ↗</a>
           </div>
         )}
