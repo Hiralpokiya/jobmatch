@@ -8,6 +8,7 @@ import * as ashby from "./sources/ashby.js";
 import * as smartrecruiters from "./sources/smartrecruiters.js";
 import * as workable from "./sources/workable.js";
 import * as workday from "./sources/workday.js";
+import { resetWorkday } from "./sources/workday.js";
 import { evaluate } from "./filters.js";
 import { mapLimit } from "./limit.js";
 
@@ -45,6 +46,7 @@ const DISCOVERED_AT_ONCE = 3; // auto-discovered boards are many and some are bi
 // One failing company must not stop the whole run, so errors are collected, not thrown.
 // Your companies (companies.json) come first, all their jobs. Then auto-discovered ones, only the jobs `keep` wants.
 export async function collect(companies: Company[], fetchFn: typeof fetch = fetch, keep?: Keep) {
+  resetWorkday();
   const run = (c: Company) => async () => {
     const start = Date.now();
     try {
@@ -57,13 +59,48 @@ export async function collect(companies: Company[], fetchFn: typeof fetch = fetc
     }
   };
   const ours = await mapLimit(companies.filter((c) => !c.discovered), BOARDS_AT_ONCE, (c) => run(c)());
-  const found = await mapLimit(companies.filter((c) => c.discovered), DISCOVERED_AT_ONCE, (c) => run(c)());
-  const results = [...ours, ...found];
+  // Workday companies one at a time (Workday requests are spaced out anyway, and refusals must be
+  // counted before the next company is asked), next to the other discovered boards.
+  const discovered = companies.filter((c) => c.discovered);
+  const [boards, workdays] = await Promise.all([
+    mapLimit(discovered.filter((c) => c.ats !== "workday"), DISCOVERED_AT_ONCE, (c) => run(c)()),
+    mapLimit(discovered.filter((c) => c.ats === "workday"), 1, (c) => run(c)()),
+  ]);
+  const results = [...ours, ...boards, ...workdays];
   return {
     jobs: results.flatMap((r) => r.jobs),
     errors: results.flatMap((r) => (r.error ? [r.error] : [])),
     timings: results.map((r) => r.timing) as Timing[],
   };
+}
+
+// Many companies failing the same way ("Plexus: HTTP 429; SOTI: HTTP 429; ...") become one line:
+// "57 companies: HTTP 429 (too many requests), e.g. Plexus, SOTI, Genentech".
+const MEANING: Record<string, string> = {
+  "HTTP 429": "too many requests",
+  "HTTP 403": "refused",
+  "HTTP 404": "board not found",
+  "HTTP 503": "site temporarily down",
+  "fetch failed": "couldn't connect",
+};
+export function summarizeErrors(errors: string[]): string[] {
+  const byProblem = new Map<string, string[]>();
+  const other: string[] = [];
+  for (const e of errors) {
+    const at = e.indexOf(": ");
+    if (at < 0) {
+      other.push(e);
+      continue;
+    }
+    const problem = e.slice(at + 2).replace(/^(Greenhouse|Lever|Ashby|SmartRecruiters|Workable) [^:]+: /, "");
+    byProblem.set(problem, [...(byProblem.get(problem) ?? []), e.slice(0, at)]);
+  }
+  const lines = [...byProblem].map(([problem, names]) => {
+    const label = MEANING[problem] ? `${problem} (${MEANING[problem]})` : problem;
+    if (names.length < 3) return names.map((n) => `${n}: ${label}`).join("; ");
+    return `${names.length} companies: ${label}, e.g. ${names.slice(0, 3).join(", ")}`;
+  });
+  return [...lines, ...other];
 }
 
 // Only runs when this file is executed directly (npm run collect), not when imported by tests.

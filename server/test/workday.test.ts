@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { daysAgo, fetchJobs, siteFromBoard, workdayFromUrl } from "../src/sources/workday.js";
+import { beforeEach } from "vitest";
+import { daysAgo, fetchJobs, resetWorkday, siteFromBoard, workdayFromUrl } from "../src/sources/workday.js";
+import { collect, summarizeErrors } from "../src/collect.js";
+
+process.env.WORKDAY_GAP_MS = "0";
+process.env.WORKDAY_RETRY_MS = "0";
+beforeEach(() => resetWorkday());
 import { discoverBoards } from "../src/sources/simplify.js";
 
 describe("Workday", () => {
@@ -72,5 +78,45 @@ describe("Workday", () => {
     ], [], 120, 1);
     expect(found.map((c) => c.ats)).toEqual(["ashby", "workday"]);
     expect(found[1]).toMatchObject({ ats: "workday", board: "nvidia.wd5/NVIDIAExternalCareerSite", discovered: true });
+  });
+
+  it("waits and retries after 429 Too Many Requests", async () => {
+    let tries = 0;
+    const fetchFn = (async (_url: string, init?: RequestInit) => {
+      if (init?.method !== "POST") return new Response("{}");
+      tries++;
+      if (tries < 3) return new Response("slow down", { status: 429, headers: { "Retry-After": "0" } });
+      return new Response(JSON.stringify({ total: 1, jobPostings: [{ title: "Software Engineer", externalPath: "/job/x/SWE_1", postedOn: "Posted Today" }] }));
+    }) as unknown as typeof fetch;
+    const jobs = await fetchJobs("acme.wd1/Careers", "Acme", fetchFn);
+    expect(tries).toBe(3);
+    expect(jobs).toHaveLength(1);
+  });
+
+  it("stops asking Workday after 3 companies refuse", async () => {
+    let requests = 0;
+    const fetchFn = (async () => {
+      requests++;
+      return new Response("no", { status: 429 });
+    }) as unknown as typeof fetch;
+    const companies = ["a", "b", "c", "d", "e"].map((n) => ({ name: n.toUpperCase(), ats: "workday" as const, board: `${n}.wd1/Careers`, discovered: true }));
+    const r = await collect(companies, fetchFn, () => true);
+    expect(requests).toBe(9);                                     // 3 companies x 3 tries; D and E never asked
+    expect(r.errors.slice(3)).toEqual(["D: skipped, Workday is refusing this server right now", "E: skipped, Workday is refusing this server right now"]);
+    resetWorkday();                                                // the next collection tries again
+    await collect(companies.slice(0, 1), fetchFn, () => true);
+    expect(requests).toBe(12);
+  });
+
+  it("summarizes the same error across many companies in one line", () => {
+    expect(summarizeErrors([
+      "Plexus: HTTP 429", "SOTI: HTTP 429", "Genentech: HTTP 429", "Intel: HTTP 429",
+      "Acme: Greenhouse acme: HTTP 404", "New grad roles (SimplifyJobs): HTTP 503", "Adzuna limit reached",
+    ])).toEqual([
+      "4 companies: HTTP 429 (too many requests), e.g. Plexus, SOTI, Genentech",
+      "Acme: HTTP 404 (board not found)",
+      "New grad roles (SimplifyJobs): HTTP 503 (site temporarily down)",
+      "Adzuna limit reached",
+    ]);
   });
 });

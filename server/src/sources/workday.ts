@@ -14,8 +14,34 @@ import { roleOf } from "../roles.js";
 import { mapLimit } from "../limit.js";
 
 const PAGE = 20;
-const MAX_PAGES = Number(process.env.WORKDAY_MAX_PAGES ?? 10);       // 200 newest postings per company
-const MAX_DETAILS = Number(process.env.WORKDAY_MAX_DETAILS ?? 40);    // details opened per company
+const MAX_PAGES = Number(process.env.WORKDAY_MAX_PAGES ?? 5);        // 100 newest postings per company
+const MAX_DETAILS = Number(process.env.WORKDAY_MAX_DETAILS ?? 20);    // details opened per company
+const GAP_MS = () => Number(process.env.WORKDAY_GAP_MS ?? 400);       // between ANY two Workday requests
+const RETRY_MS = () => Number(process.env.WORKDAY_RETRY_MS ?? 5000);  // wait after "429 Too Many Requests"
+const GIVE_UP_AFTER = 3;                                              // companies refusing us before we stop asking
+
+// Workday answers "429 Too Many Requests" when asked too fast, and may refuse cloud servers outright.
+// So: one Workday request at a time with a gap, a retry after waiting, and after a few companies refuse,
+// the rest are skipped for this run (asking 30 more companies would only get more refusals).
+let nextSlot = 0;
+let refusals = 0;
+export function resetWorkday() {
+  refusals = 0;
+}
+export class WorkdayRefused extends Error {}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function politely(fetchFn: typeof fetch, url: string, init: RequestInit): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const wait = nextSlot - Date.now();
+    nextSlot = Math.max(Date.now(), nextSlot) + GAP_MS();
+    if (wait > 0) await sleep(wait);
+    const res = await fetchFn(url, { ...init, signal: AbortSignal.timeout(20_000) });
+    if (res.status !== 429 || attempt === 2) return res;
+    const after = Number(res.headers.get("retry-after"));
+    await sleep(Number.isFinite(after) && after > 0 ? Math.min(after * 1000, 20_000) : RETRY_MS());
+  }
+}
 const MAX_AGE_DAYS = 21;
 const TECH = new Set(["Software Engineering", "Data Engineering & Analytics", "Data Science & ML", "Design (UX/UI)", "Product Management", "Security", "IT Operations"]);
 
@@ -109,18 +135,21 @@ export const fetchJobs: Fetcher = async (board, company, fetchFn = fetch, want) 
   const s = siteFromBoard(board);
   if (!s) throw new Error(`bad Workday board "${board}"`);
   const api = `https://${s.host}/wday/cxs/${s.tenant}/${s.site}`;
+  if (refusals >= GIVE_UP_AFTER) throw new WorkdayRefused("skipped, Workday is refusing this server right now");
 
   // 1. Newest postings, page by page, until a whole page is older than 3 weeks.
   const wanted: Posting[] = [];
   for (let page = 0; page < MAX_PAGES; page++) {
-    const res = await fetchFn(`${api}/jobs`, {
+    const res = await politely(fetchFn, `${api}/jobs`, {
       method: "POST",
       headers: HEADERS,
       body: JSON.stringify({ appliedFacets: {}, limit: PAGE, offset: page * PAGE, searchText: "" }),
-      signal: AbortSignal.timeout(20_000),
     });
     if (!res.ok) {
-      if (page === 0) throw new Error(`HTTP ${res.status}`);
+      if (page === 0) {
+        if (res.status === 429 || res.status === 403) refusals++;
+        throw new Error(`HTTP ${res.status}`);
+      }
       break;
     }
     const body = (await res.json()) as { total?: number; jobPostings?: Posting[] };
@@ -137,9 +166,9 @@ export const fetchJobs: Fetcher = async (board, company, fetchFn = fetch, want) 
 
   // 2. Details (description, exact date, all locations) for the chosen ones, a few at a time.
   const chosen = wanted.slice(0, MAX_DETAILS);
-  return mapLimit(chosen, 4, async (p) => {
+  return mapLimit(chosen, 2, async (p) => {
     try {
-      const res = await fetchFn(`${api}${p.externalPath}`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+      const res = await politely(fetchFn, `${api}${p.externalPath}`, { headers: { Accept: "application/json" } });
       return normalize(company, s, p, res.ok ? ((await res.json()) as Detail) : null);
     } catch {
       return normalize(company, s, p, null); // no details: still list it, with title/location/date

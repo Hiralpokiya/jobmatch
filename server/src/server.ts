@@ -14,7 +14,7 @@
 import { readFile } from "node:fs/promises";
 import v8 from "node:v8";
 import express, { type Router } from "express";
-import { collect, type Company, type Keep } from "./collect.js";
+import { collect, summarizeErrors, type Company, type Keep } from "./collect.js";
 import { atsFromUrl, discoverBoards, fetchList, openEntries, toJobs, type ListSource, type SimplifyEntry } from "./sources/simplify.js";
 import { roleOf } from "./roles.js";
 import { buildMatches, optionsKey, parseFilterOptions, parseSort, sortMatches, DEFAULT_OPTIONS, type FilterOptions, type MatchesResponse, type Stage } from "./matches.js";
@@ -103,7 +103,7 @@ function collectNow(): Promise<Collected> {
       return !(a?.jobId && onBoards.has(`${a.ats}:${a.jobId}`));
     });
     const jobs = [...boards.jobs, ...adzuna.jobs, ...fromLists];
-    const errors = [...boards.errors, ...adzuna.errors, ...lists.errors];
+    const errors = summarizeErrors([...boards.errors, ...adzuna.errors, ...lists.errors]);
     console.log(`Lists: ${lists.jobs.length} open jobs (${fromLists.length} kept), ${lists.discovered.length} companies auto-discovered`);
     console.log(`Memory after collecting: ${memoryNote()}`);
     // Safety net: if the job boards were unreachable (network trouble), this run finds far fewer jobs.
@@ -152,7 +152,12 @@ async function gatherLists(companies: Company[]): Promise<{ jobs: Job[]; discove
   const errors: string[] = [];
   await Promise.all(sources.map(async (src) => {
     try {
-      const open = await fetchList(src, fetch, (e) => openEntries([e]).length === 1);
+      const read = () => fetchList(src, fetch, (e) => openEntries([e]).length === 1);
+      // GitHub sometimes answers 503 for a moment: one retry after a few seconds.
+      const open = await read().catch(async () => {
+        await new Promise((r) => setTimeout(r, 5000));
+        return read();
+      });
       entries.push(...open);
       jobs.push(...toJobs(open, src));
     } catch (err) {
@@ -162,7 +167,7 @@ async function gatherLists(companies: Company[]): Promise<{ jobs: Job[]; discove
   // Same posting on both lists: keep one.
   const unique = [...new Map(jobs.map((j) => [j.url, j])).values()];
   const max = Number(process.env.DISCOVER_MAX_COMPANIES ?? 120);
-  const workdayMax = Number(process.env.DISCOVER_WORKDAY_MAX ?? 60);
+  const workdayMax = Number(process.env.DISCOVER_WORKDAY_MAX ?? 30);
   return { jobs: unique, discovered: max > 0 || workdayMax > 0 ? discoverBoards(entries, companies, Math.max(0, max), Math.max(0, workdayMax)) : [], errors };
 }
 
