@@ -1,16 +1,20 @@
 // Left navigation. Clicking a page tells App which page to show.
 // On phones and small tablets it becomes a slim top bar with a menu button (see styles.css).
 import { useState } from "react";
+import type { AuthUser } from "./AuthGate";
+import { AccountMenu } from "./AccountMenu";
 export type Page = "matches" | "applications" | "resumes" | "profile";
 
 interface Props {
+  user: AuthUser;
+  onSignOut?: () => Promise<void>; // not shown in the public demo
   matchCount: number;
   companies: number;
   page: Page;
   onNavigate: (page: Page) => void;
 }
 
-export function Sidebar({ matchCount, companies, page, onNavigate: navigate }: Props) {
+export function Sidebar({ user, onSignOut, matchCount, companies, page, onNavigate: navigate }: Props) {
   const [open, setOpen] = useState(false); // mobile menu
   const onNavigate = (p: Page) => {
     setOpen(false);
@@ -50,6 +54,7 @@ export function Sidebar({ matchCount, companies, page, onNavigate: navigate }: P
       <div className="sidebar-note">
         Sources: Greenhouse, Lever, Ashby, SmartRecruiters and Workable job boards, plus Adzuna search. {companies} companies tracked.
       </div>
+      <AccountMenu user={user} onSignOut={onSignOut} />
     </nav>
   );
 }

@@ -1,4 +1,4 @@
-// Top-right account button on every page: your initial + name. Click it to see your email and sign out.
+// Account row at the bottom of the sidebar: initials, name and email. Click it to sign out.
 import { useEffect, useRef, useState } from "react";
 import type { AuthUser } from "./AuthGate";
 
@@ -11,7 +11,8 @@ export function AccountMenu({ user, onSignOut }: Props) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const label = user.name || user.email;
+  // "Hiral Pokiya" -> "HP", "ada" -> "A", no name -> first letter of the email
+  const initials = (user.name.trim() ? user.name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]) : [user.email[0]]).join("").toUpperCase();
 
   // Close when you click anywhere else or press Escape.
   useEffect(() => {
@@ -34,16 +35,19 @@ export function AccountMenu({ user, onSignOut }: Props) {
   return (
     <div className="account" ref={box}>
       <button type="button" className="account-button" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((o) => !o)}>
-        <span className="account-avatar" aria-hidden="true">{label.charAt(0).toUpperCase()}</span>
-        <span className="account-name">{label}</span>
-        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6" /></svg>
+        <span className="account-avatar" aria-hidden="true">{initials}</span>
+        <span className="account-text">
+          <span className="account-name">{user.name || user.email}</span>
+          {user.name && (
+            // <wbr> lets a long address wrap before the "@" instead of being cut off
+            <span className="account-email" title={user.email}>
+              {user.email.split("@")[0]}<wbr />@{user.email.split("@")[1]}
+            </span>
+          )}
+        </span>
       </button>
       {open && (
         <div className="account-menu" role="menu">
-          <div className="account-who">
-            <b>{user.name || "Signed in"}</b>
-            <span className="muted">{user.email}</span>
-          </div>
           {onSignOut && (
             <button type="button" role="menuitem" className="btn btn-small" disabled={busy} onClick={() => void signOut()}>
               {busy ? "Signing out…" : "Sign out"}

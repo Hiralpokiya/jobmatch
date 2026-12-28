@@ -16,7 +16,6 @@ import { JobPage } from "./components/JobPage";
 import { ApplyDialog } from "./components/ApplyDialog";
 import { ProfilePage } from "./components/ProfilePage";
 import type { AuthUser } from "./components/AuthGate";
-import { AccountMenu } from "./components/AccountMenu";
 
 // "/jobs/greenhouse%3A123" -> "greenhouse:123"
 const jobIdFromUrl = () => {
@@ -183,11 +182,8 @@ export default function App({ user, onSignOut }: AppProps) {
 
   return (
     <div className="layout">
-      <Sidebar matchCount={data?.funnel.eligible ?? 0} companies={data?.companies ?? 0} page={page} onNavigate={(p) => { setPage(p); setOpenJobId(null); window.history.pushState(null, "", p === "profile" ? "/profile" : "/"); }} />
+      <Sidebar user={user} onSignOut={import.meta.env.VITE_DEMO === "true" ? undefined : onSignOut} matchCount={data?.funnel.eligible ?? 0} companies={data?.companies ?? 0} page={page} onNavigate={(p) => { setPage(p); setOpenJobId(null); window.history.pushState(null, "", p === "profile" ? "/profile" : "/"); }} />
       <main className="main">
-        <div className="topbar">
-          <AccountMenu user={user} onSignOut={import.meta.env.VITE_DEMO === "true" ? undefined : onSignOut} />
-        </div>
         {import.meta.env.VITE_DEMO === "true" && (
           <div className="demo-banner" role="note">
             <b>Live demo.</b> Real job postings, fetched live from company job boards (refreshed every 10 minutes), and a fictional resume. Upload your own on the Resumes page: it's read in your browser and never sent anywhere. Changes reset when you refresh, and AI features show sample results.
