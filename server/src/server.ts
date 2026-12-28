@@ -12,6 +12,7 @@
 //   /api/auth/*        -> sign up, sign in, sign out, Google (see authRoutes.ts)
 // Everything under /api except /api/auth needs a signed-in user, and only ever sees that user's data.
 import { readFile } from "node:fs/promises";
+import v8 from "node:v8";
 import express, { type Router } from "express";
 import { collect, type Company, type Keep } from "./collect.js";
 import { atsFromUrl, discoverBoards, fetchList, openEntries, toJobs, type ListSource, type SimplifyEntry } from "./sources/simplify.js";
@@ -104,7 +105,7 @@ function collectNow(): Promise<Collected> {
     const jobs = [...boards.jobs, ...adzuna.jobs, ...fromLists];
     const errors = [...boards.errors, ...adzuna.errors, ...lists.errors];
     console.log(`Lists: ${lists.jobs.length} open jobs (${fromLists.length} kept), ${lists.discovered.length} companies auto-discovered`);
-    console.log(`Memory after collecting: ${Math.round(process.memoryUsage().rss / 1e6)} MB`);
+    console.log(`Memory after collecting: ${memoryNote()}`);
     // Safety net: if the job boards were unreachable (network trouble), this run finds far fewer jobs.
     // Don't let a bad run replace a good collection: keep the old jobs and report the problem.
     if (collected && jobs.length < collected.jobs.length * 0.5) {
@@ -125,6 +126,17 @@ function collectNow(): Promise<Collected> {
     return fresh;
   })().finally(() => { collecting = null; });
   return collecting;
+}
+
+// "memory 210 MB (JS heap 150 of 320 MB)": total memory used, and how full Node's JavaScript heap is.
+// Render's free plan stops the server at 512 MB total; the JS heap limit is set in package.json (start).
+function memoryNote(): string {
+  const m = process.memoryUsage();
+  const limit = heapLimit();
+  return `memory ${Math.round(m.rss / 1e6)} MB (JS heap ${Math.round(m.heapUsed / 1e6)} of ${limit} MB)`;
+}
+function heapLimit(): number {
+  return Math.round(v8.getHeapStatistics().heap_size_limit / 1e6);
 }
 
 // Auto-discovered companies: keep only tech roles posted in the last 3 weeks (their boards can be huge).
@@ -170,7 +182,7 @@ export async function warmUp(): Promise<void> {
 async function prepare(jobs: Job[]) {
   const started = Date.now();
   await prepareFacts(jobs, (j) => cachedSkills(jobText(j)));
-  console.log(`Prepared ${jobs.length} jobs in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+  console.log(`Prepared ${jobs.length} jobs in ${((Date.now() - started) / 1000).toFixed(1)}s (${memoryNote()})`);
 }
 
 export const liveLoader: Loader = async (options, fresh, resume) => {

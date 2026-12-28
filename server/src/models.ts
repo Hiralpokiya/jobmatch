@@ -13,4 +13,7 @@ export interface Job {
 }
 
 // Each adapter fetches one company's board and returns Jobs.
-export type Fetcher = (board: string, company: string, fetchFn?: typeof fetch) => Promise<Job[]>;
+// `want` (optional): decide from title + date before details are downloaded. Sources that can list
+// jobs without descriptions (Greenhouse, Workday) use it to fetch descriptions only for the jobs kept.
+export type Want = (job: { title: string; postedAt: Date | null }) => boolean;
+export type Fetcher = (board: string, company: string, fetchFn?: typeof fetch, want?: Want) => Promise<Job[]>;

@@ -87,8 +87,8 @@ async function requestEmbeddings(apiKey: string, input: string[], fetchFn: typeo
 // Loads what the long-term store has for these hashes into memory.
 async function fromStore(store: EmbedCache, hashes: string[]) {
   const notInMemory = [...new Set(hashes.filter((h) => !memory.has(h)))];
-  for (let i = 0; i < notInMemory.length; i += 1000) {
-    const stored = await store.get(notInMemory.slice(i, i + 1000)).catch(() => new Map<string, number[]>());
+  for (let i = 0; i < notInMemory.length; i += 250) {
+    const stored = await store.get(notInMemory.slice(i, i + 250)).catch(() => new Map<string, number[]>());
     for (const [h, v] of stored) memory.set(h, Float32Array.from(v));
   }
 }

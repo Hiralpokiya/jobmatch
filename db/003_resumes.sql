@@ -11,6 +11,6 @@ CREATE TABLE IF NOT EXISTS resumes (
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- At most ONE active resume. A "partial unique index" only covers rows where is_active is true,
--- so many rows can be false but only one can be true.
-CREATE UNIQUE INDEX IF NOT EXISTS resumes_one_active ON resumes (is_active) WHERE is_active;
+-- "One active resume" used to be a rule here for the whole database. With accounts it became one active
+-- resume PER USER (007_users.sql: resumes_one_active_per_user). It is not recreated here: files run on every
+-- start, and with two users each having an active resume the old rule can't be created any more.

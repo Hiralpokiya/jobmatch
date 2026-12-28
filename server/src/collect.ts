@@ -1,7 +1,7 @@
 // Collects jobs from every company in companies.json.
 // Run: npm run collect
 import { readFile } from "node:fs/promises";
-import type { Fetcher, Job } from "./models.js";
+import type { Fetcher, Job, Want } from "./models.js";
 import * as greenhouse from "./sources/greenhouse.js";
 import * as lever from "./sources/lever.js";
 import * as ashby from "./sources/ashby.js";
@@ -20,7 +20,7 @@ export interface Company {
 
 // For auto-discovered companies we keep only recent tech jobs: their full boards can be huge
 // (thousands of sales, ops... roles), and a small server can't hold them all.
-export type Keep = (job: Job, company: Company) => boolean;
+export type Keep = Want;
 
 const FETCHERS: Record<Company["ats"], Fetcher> = {
   greenhouse: greenhouse.fetchJobs,
@@ -40,17 +40,25 @@ export interface Timing {
 }
 
 // One failing company must not stop the whole run, so errors are collected, not thrown.
+const DISCOVERED_AT_ONCE = 3; // auto-discovered boards are many and some are big: fewer at a time saves memory
+
+// One failing company must not stop the whole run, so errors are collected, not thrown.
+// Your companies (companies.json) come first, all their jobs. Then auto-discovered ones, only the jobs `keep` wants.
 export async function collect(companies: Company[], fetchFn: typeof fetch = fetch, keep?: Keep) {
-  const results = await mapLimit(companies, BOARDS_AT_ONCE, async (c) => {
+  const run = (c: Company) => async () => {
     const start = Date.now();
     try {
-      const all = await FETCHERS[c.ats](c.board, c.name, fetchFn);
-      const found = keep && c.discovered ? all.filter((j) => keep(j, c)) : all;
+      const want = keep && c.discovered ? keep : undefined;
+      const all = await FETCHERS[c.ats](c.board, c.name, fetchFn, want);
+      const found = want ? all.filter(want) : all;
       return { jobs: found, error: null as string | null, timing: { name: c.name, ms: Date.now() - start, jobs: found.length } };
     } catch (err) {
-      return { jobs: [], error: `${c.name}: ${(err as Error).message}`, timing: { name: c.name, ms: Date.now() - start, jobs: 0 } };
+      return { jobs: [] as Job[], error: `${c.name}: ${(err as Error).message}`, timing: { name: c.name, ms: Date.now() - start, jobs: 0 } };
     }
-  });
+  };
+  const ours = await mapLimit(companies.filter((c) => !c.discovered), BOARDS_AT_ONCE, (c) => run(c)());
+  const found = await mapLimit(companies.filter((c) => c.discovered), DISCOVERED_AT_ONCE, (c) => run(c)());
+  const results = [...ours, ...found];
   return {
     jobs: results.flatMap((r) => r.jobs),
     errors: results.flatMap((r) => (r.error ? [r.error] : [])),

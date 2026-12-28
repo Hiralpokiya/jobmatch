@@ -105,7 +105,7 @@ export function normalize(company: string, s: WorkdaySite, p: Posting, d: Detail
   };
 }
 
-export const fetchJobs: Fetcher = async (board, company, fetchFn = fetch) => {
+export const fetchJobs: Fetcher = async (board, company, fetchFn = fetch, want) => {
   const s = siteFromBoard(board);
   if (!s) throw new Error(`bad Workday board "${board}"`);
   const api = `https://${s.host}/wday/cxs/${s.tenant}/${s.site}`;
@@ -127,7 +127,9 @@ export const fetchJobs: Fetcher = async (board, company, fetchFn = fetch) => {
     const postings = body.jobPostings ?? [];
     for (const p of postings) {
       const days = daysAgo(p.postedOn);
-      if ((days === null || days <= MAX_AGE_DAYS) && TECH.has(roleOf(p.title))) wanted.push(p);
+      const postedAt = days === null ? null : new Date(Date.now() - days * 86_400_000);
+      const ok = want ? want({ title: p.title, postedAt }) : (days === null || days <= MAX_AGE_DAYS) && TECH.has(roleOf(p.title));
+      if (ok) wanted.push(p);
     }
     const allOld = postings.length > 0 && postings.every((p) => (daysAgo(p.postedOn) ?? 0) > MAX_AGE_DAYS);
     if (postings.length < PAGE || allOld || (body.total !== undefined && (page + 1) * PAGE >= body.total)) break;
