@@ -9,11 +9,12 @@ interface Props {
   user: AuthUser;
   onSignOut?: () => Promise<void>; // not shown in the public demo
   matchCount: number | null; // null = jobs not loaded yet (e.g. you opened another page first)
+  unreadEmails?: number;     // unread job emails in the Inbox
   page: Page;
   onNavigate: (page: Page) => void;
 }
 
-export function Sidebar({ user, onSignOut, matchCount, page, onNavigate: navigate }: Props) {
+export function Sidebar({ user, onSignOut, unreadEmails = 0, matchCount, page, onNavigate: navigate }: Props) {
   const [open, setOpen] = useState(false); // mobile menu
   const onNavigate = (p: Page) => {
     setOpen(false);
@@ -44,7 +45,7 @@ export function Sidebar({ user, onSignOut, matchCount, page, onNavigate: navigat
           Applications
         </button>
         <button type="button" className={page === "inbox" ? "active" : ""} aria-current={page === "inbox" ? "page" : undefined} onClick={() => onNavigate("inbox")}>
-          Inbox
+          Inbox {unreadEmails > 0 && <span className="nav-badge" aria-label={`${unreadEmails} unread`}>{unreadEmails}</span>}
         </button>
         <button type="button" className={page === "resumes" ? "active" : ""} aria-current={page === "resumes" ? "page" : undefined} onClick={() => onNavigate("resumes")}>
           Resumes

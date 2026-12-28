@@ -14,7 +14,7 @@ function Privacy() {
       <ul>
         <li><b>Your account:</b> email, name, and a scrypt hash of your password (never the password itself). If you use Google sign-in: your Google account id, email and name.</li>
         <li><b>What you add:</b> resumes you upload (their text), tailored resume versions, the applications you track, your autofill profile answers, and LinkedIn connections if you import them.</li>
-        <li><b>If you connect Gmail:</b> an encrypted access token, and for job-related emails only: sender, subject, date and Gmail's short preview. JobMatch never stores or reads full email bodies, and personal emails are filtered out and not shown.</li>
+        <li><b>If you connect Gmail:</b> an encrypted access token, and for job-related emails only: sender, subject, date and Gmail's short preview. When you open an email in JobMatch, its full content is loaded from Gmail to show it to you; it is not stored and not sent anywhere else. Personal emails are filtered out and not shown.</li>
         <li><b>Usage counts:</b> how many AI features you used each day, for the daily limit.</li>
       </ul>
 

@@ -16,6 +16,7 @@ import { ApplyDialog } from "./components/ApplyDialog";
 import { ProfilePage } from "./components/ProfilePage";
 import { InboxPage } from "./components/InboxPage";
 import { Onboarding } from "./components/Onboarding";
+import { useInboxStatus } from "./useInboxStatus";
 import type { AuthUser } from "./components/AuthGate";
 
 // "/jobs/greenhouse%3A123" -> "greenhouse:123"
@@ -46,6 +47,7 @@ export default function App({ user, onSignOut }: AppProps) {
   const [listPage, setListPage] = useState(1); // which page of 10 jobs
   // Your saved filters load first (they stay the same after signing out and back in).
   const [settingsReady, setSettingsReady] = useState(false);
+  const inboxStatus = useInboxStatus(); // unread job emails, for the sidebar
   const [setupOpen, setSetupOpen] = useState(false); // new accounts: the 3-step setup first
   useEffect(() => {
     fetchSettings()
@@ -193,7 +195,7 @@ export default function App({ user, onSignOut }: AppProps) {
 
   return (
     <div className="layout">
-      <Sidebar user={user} onSignOut={import.meta.env.VITE_DEMO === "true" ? undefined : onSignOut} matchCount={data ? (data.total ?? data.funnel.eligible) : null} page={page} onNavigate={(p) => { setPage(p); setOpenJobId(null); window.history.pushState(null, "", PATHS[p] ?? "/"); }} />
+      <Sidebar user={user} onSignOut={import.meta.env.VITE_DEMO === "true" ? undefined : onSignOut} unreadEmails={inboxStatus?.unread ?? 0} matchCount={data ? (data.total ?? data.funnel.eligible) : null} page={page} onNavigate={(p) => { setPage(p); setOpenJobId(null); window.history.pushState(null, "", PATHS[p] ?? "/"); }} />
       <main className="main">
         {import.meta.env.VITE_DEMO === "true" && (
           <div className="demo-banner" role="note">
@@ -223,7 +225,7 @@ export default function App({ user, onSignOut }: AppProps) {
             <ResumesPage onActiveChanged={() => setData(null)} />
           </>
         ) : page === "inbox" ? (
-          <InboxPage />
+          <InboxPage latestId={inboxStatus?.latestId ?? null} lastSyncAt={inboxStatus?.lastSyncAt ?? null} />
         ) : page === "applications" ? (
           <ApplicationsBoard />
         ) : openJobId && openMatch ? (

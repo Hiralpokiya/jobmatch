@@ -134,6 +134,10 @@ function memoryInbox(sealed: string | null): InboxStore & { rows: (NewEmail & { 
   return {
     rows,
     async account() { return account; },
+    async status() {
+      const visible = rows.filter((r) => r.category !== "ignored");
+      return { unread: visible.filter((r) => !r.isRead).length, lastSyncAt: account?.lastSyncAt ?? null, latestId: visible.length ? Math.max(...visible.map((r) => r.id)) : null };
+    },
     async saveAccount(email, s) { account = { email, sealedToken: s, lastSyncAt: null }; },
     async deleteAccount() { account = null; rows.length = 0; },
     async markSynced() { if (account) account.lastSyncAt = new Date().toISOString(); },
@@ -307,5 +311,73 @@ describe("inbox API", () => {
     const app = createApp({ ...testDeps(), google: null, inbox: () => memoryInbox(null) });
     expect((await call(app, "GET", "/api/inbox")).body).toMatchObject({ googleReady: false, connected: false });
     expect((await call(app, "POST", "/api/inbox/sync")).body.error).toMatch(/GOOGLE_CLIENT_ID/);
+  });
+});
+
+describe("background Gmail checking", () => {
+  it("checks everyone who connected Gmail, and never runs two checks for one person at once", async () => {
+    const box = secretBox(randomBytes(32));
+    const inboxes = new Map([[1, memoryInbox(box.seal("r1"))], [2, memoryInbox(box.seal("r2"))]]);
+    const apps = new Map([[1, memoryApps([])], [2, memoryApps([])]]);
+    const app = createApp({
+      ...testDeps(), google: GOOGLE, secretBox: async () => box, fetchFn: fakeGoogle().fn, chat: () => null,
+      inbox: (id) => inboxes.get(id)!, applications: (id) => apps.get(id)!,
+      connectedUsers: async () => [{ id: 1, email: "a@x.com" }, { id: 2, email: "b@x.com" }],
+    });
+    const round = app.locals.checkAllInboxes as () => Promise<{ users: number; added: number }>;
+    const [first, overlapping] = await Promise.all([round(), round()]);
+    expect(first.users).toBe(2);
+    expect(first.added + overlapping.added).toBe(6);           // 3 job emails each, counted once
+    expect((await inboxes.get(1)!.status()).unread).toBe(3);
+    expect((await inboxes.get(2)!.status()).latestId).not.toBeNull();
+    expect((await round()).added).toBe(0);                     // nothing new the next time
+  });
+});
+
+describe("opening an email in JobMatch", () => {
+  const b64 = (s: string) => Buffer.from(s).toString("base64").replace(/\+/g, "-").replace(/\//g, "_");
+
+  it("reads the HTML and text parts and lists attachments", async () => {
+    const { readMessage } = await import("../src/gmail.js");
+    const r = readMessage({
+      mimeType: "multipart/mixed",
+      parts: [
+        { mimeType: "multipart/alternative", parts: [
+          { mimeType: "text/plain", body: { data: b64("Hi Hiral, café ✓") } },
+          { mimeType: "text/html", body: { data: b64("<p>Hi <b>Hiral</b></p>") } },
+        ] },
+        { mimeType: "application/pdf", filename: "Offer.pdf", body: { attachmentId: "att1", size: 1234 } },
+      ],
+    });
+    expect(r).toEqual({ html: "<p>Hi <b>Hiral</b></p>", text: "Hi Hiral, café ✓", attachments: ["Offer.pdf"] });
+  });
+
+  it("fetches the full email only for your own emails, and marks it read", async () => {
+    const box = secretBox(randomBytes(32));
+    const inbox = memoryInbox(box.seal("refresh"));
+    await inbox.insert([{ gmailId: "m9", threadId: "t9", fromName: "Stripe", fromEmail: "careers@stripe.com", subject: "Interview", snippet: "", receivedAt: new Date(), category: "interview", sortedBy: "rule", applicationId: null, statusChange: null }]);
+    const calls: string[] = [];
+    const fetchFn = (async (input: string | URL | Request) => {
+      const url = String(input); calls.push(url);
+      if (url.includes("oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "a" }));
+      if (url.includes("/messages/m9?format=full")) return new Response(JSON.stringify({ payload: { mimeType: "text/html", headers: [{ name: "Subject", value: "Interview" }, { name: "From", value: "Stripe <careers@stripe.com>" }], body: { data: b64("<h1>Let's talk</h1>") } } }));
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+    const app = createApp({ ...testDeps(), google: GOOGLE, inbox: () => inbox, secretBox: async () => box, fetchFn });
+    const server = app.listen(0);
+    const { port } = server.address() as { port: number };
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/inbox/1/message`);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const body = await res.json();
+      expect(body).toMatchObject({ subject: "Interview", html: "<h1>Let's talk</h1>" });
+      expect(body.gmailLink).toContain("#all/t9");
+      expect(inbox.rows[0].isRead).toBe(true);
+      expect((await fetch(`http://127.0.0.1:${port}/api/inbox/99/message`)).status).toBe(404); // not yours / not there
+      await fetch(`http://127.0.0.1:${port}/api/inbox/1/message`);
+      expect(calls.filter((u) => u.includes("oauth2.googleapis.com/token"))).toHaveLength(1); // access token reused
+    } finally {
+      server.close();
+    }
   });
 });

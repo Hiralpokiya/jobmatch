@@ -2,7 +2,8 @@
 // the gmail.readonly permission and "offline" access, so Google gives us a refresh token we can
 // use later to read new mail without asking again. JobMatch can never send, change or delete mail.
 //
-// We only fetch each message's From, Subject, Date and Gmail's short snippet ("metadata"), never the body.
+// For the Inbox list we fetch only From, Subject, Date and Gmail's short snippet ("metadata").
+// The full message is fetched only when you open an email in JobMatch, shown to you, and never stored.
 import type { GoogleConfig } from "./google.js";
 
 export const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
@@ -108,6 +109,44 @@ export function parseFrom(header: string): { name: string; email: string } {
 // Decodes &amp; &#39; etc. in Gmail snippets.
 const unescape = (s: string) => s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 
+// One opened email, ready to show.
+export interface FullMessage {
+  from: string;
+  to: string;
+  date: string;
+  subject: string;
+  html: string | null;  // the HTML version, if the email has one
+  text: string | null;  // the plain-text version
+  attachments: string[]; // file names (not downloaded)
+}
+
+interface Part {
+  mimeType?: string;
+  filename?: string;
+  headers?: { name: string; value: string }[];
+  body?: { data?: string; size?: number; attachmentId?: string };
+  parts?: Part[];
+}
+
+// Gmail sends bodies as base64url; charset is almost always UTF-8 for job emails.
+const decode = (data: string) => Buffer.from(data.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+const MAX_BODY = 1_000_000; // 1 MB of HTML is plenty; giant newsletters get cut
+
+// Walks the MIME tree: the first text/html and text/plain parts, and attachment names.
+export function readMessage(payload: Part): Pick<FullMessage, "html" | "text" | "attachments"> {
+  let html: string | null = null;
+  let text: string | null = null;
+  const attachments: string[] = [];
+  const walk = (p: Part) => {
+    if (p.filename && (p.body?.attachmentId || p.body?.size)) attachments.push(p.filename);
+    else if (p.mimeType === "text/html" && p.body?.data && html === null) html = decode(p.body.data).slice(0, MAX_BODY);
+    else if (p.mimeType === "text/plain" && p.body?.data && text === null) text = decode(p.body.data).slice(0, MAX_BODY);
+    p.parts?.forEach(walk);
+  };
+  walk(payload);
+  return { html, text, attachments };
+}
+
 export function gmailClient(accessToken: string, fetchFn: typeof fetch = fetch) {
   const get = async (path: string) => {
     const res = await fetchFn(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(20_000) });
@@ -119,6 +158,11 @@ export function gmailClient(accessToken: string, fetchFn: typeof fetch = fetch) 
     async listIds(max = 100): Promise<string[]> {
       const body = await get(`messages?maxResults=${max}&q=${encodeURIComponent(JOB_QUERY)}`);
       return (body.messages ?? []).map((m: { id: string }) => m.id);
+    },
+    async full(id: string): Promise<FullMessage> {
+      const m = await get(`messages/${id}?format=full`);
+      const header = (name: string) => m.payload?.headers?.find((h: { name: string }) => h.name.toLowerCase() === name.toLowerCase())?.value ?? "";
+      return { from: header("From"), to: header("To"), date: header("Date"), subject: header("Subject"), ...readMessage(m.payload ?? {}) };
     },
     async message(id: string): Promise<GmailMessage> {
       const m = await get(`messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`);

@@ -34,8 +34,15 @@ export interface GmailAccount {
   lastSyncAt: string | null;
 }
 
+export interface InboxStatus {
+  unread: number;          // unread job emails
+  lastSyncAt: string | null;
+  latestId: number | null; // newest email's id: changes when new mail arrives
+}
+
 export interface InboxStore {
   account(): Promise<GmailAccount | null>;
+  status(): Promise<InboxStatus>;
   saveAccount(email: string, sealedToken: string): Promise<void>;
   deleteAccount(): Promise<void>;                 // also deletes the stored emails
   markSynced(): Promise<void>;
@@ -68,6 +75,19 @@ export function pgInboxStore(pool: pg.Pool, userId: number): InboxStore {
     async account() {
       const { rows } = await pool.query("SELECT * FROM gmail_accounts WHERE user_id = $1", [userId]);
       return rows[0] ? { email: rows[0].email, sealedToken: rows[0].refresh_token, lastSyncAt: rows[0].last_sync_at ? new Date(rows[0].last_sync_at).toISOString() : null } : null;
+    },
+    async status() {
+      // One small query (the browser asks every minute): no email rows are sent.
+      const { rows } = await pool.query(
+        `SELECT g.last_sync_at,
+                (SELECT count(*)::int FROM emails e WHERE e.user_id = $1 AND NOT e.is_read AND e.category <> 'ignored'
+                   AND NOT (e.category = 'other' AND e.sorted_by = 'none')) AS unread,
+                (SELECT max(id) FROM emails e WHERE e.user_id = $1 AND e.category <> 'ignored') AS latest
+           FROM gmail_accounts g WHERE g.user_id = $1`,
+        [userId],
+      );
+      const r = rows[0];
+      return { unread: r?.unread ?? 0, lastSyncAt: r?.last_sync_at ? new Date(r.last_sync_at).toISOString() : null, latestId: r?.latest ? Number(r.latest) : null };
     },
     async saveAccount(email, sealedToken) {
       await pool.query(
@@ -152,6 +172,24 @@ Reply only with JSON: {"labels": ["...", ...]} in the same order as the emails.`
 }
 
 // ---- sync ----
+
+// Everyone with Gmail connected (for the background checker).
+export async function connectedUsers(pool: pg.Pool): Promise<{ id: number; email: string }[]> {
+  const { rows } = await pool.query("SELECT u.id, u.email FROM gmail_accounts g JOIN users u ON u.id = g.user_id ORDER BY g.last_sync_at NULLS FIRST");
+  return rows.map((r) => ({ id: Number(r.id), email: r.email }));
+}
+
+// One sync at a time per person, whether it came from the button, opening the Inbox, or the background checker.
+const syncing = new Set<number>();
+export async function syncOnce<T>(userId: number, run: () => Promise<T>): Promise<T | null> {
+  if (syncing.has(userId)) return null;
+  syncing.add(userId);
+  try {
+    return await run();
+  } finally {
+    syncing.delete(userId);
+  }
+}
 
 export interface SyncDeps {
   inbox: InboxStore;

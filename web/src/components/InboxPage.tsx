@@ -1,9 +1,11 @@
 // The Inbox: job emails from your Gmail (read-only), sorted into tabs.
-// JobMatch reads only sender, subject, date and Gmail's short preview. Click an email to open it in Gmail.
+// The list shows sender, subject, date and Gmail's short preview. Click an email to read it here
+// (the full email is fetched from Gmail when you open it, and never stored).
 // When an email is about one of your applications, JobMatch moves its status (with an Undo).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { disconnectGmail, fetchInbox, markAllEmailsRead, markEmailRead, syncInbox, undoEmailChange } from "../api";
+import { disconnectGmail, fetchInbox, markAllEmailsRead, syncInbox, undoEmailChange } from "../api";
 import { companyColor } from "../jobInfo";
+import { EmailReader } from "./EmailReader";
 import { EMAIL_CATEGORIES, EMAIL_CATEGORY_LABELS, STATUS_LABELS, type EmailCategory, type InboxEmail, type InboxResponse } from "../types";
 
 type Tab = "all" | EmailCategory;
@@ -20,13 +22,19 @@ function ago(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-export function InboxPage() {
+interface Props {
+  latestId?: number | null;   // from the every-minute status check: when it changes, new mail arrived
+  lastSyncAt?: string | null;
+}
+
+export function InboxPage({ latestId = null, lastSyncAt = null }: Props) {
   const [data, setData] = useState<InboxResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("all");
   const [query, setQuery] = useState("");
   const [checking, setChecking] = useState(false);
+  const [reading, setReading] = useState<InboxEmail | null>(null); // the email open in the reader
   const autoSynced = useRef(false);
 
   const reload = useCallback(async () => {
@@ -63,6 +71,15 @@ export function InboxPage() {
     void reload();
   }, [reload]);
 
+  // New mail found by the background check (or "checked" time moved): refresh the list quietly.
+  const seen = useRef<{ latestId: number | null; lastSyncAt: string | null } | null>(null);
+  useEffect(() => {
+    if (!data?.connected) return;
+    const prev = seen.current;
+    seen.current = { latestId, lastSyncAt };
+    if (prev && (prev.latestId !== latestId || prev.lastSyncAt !== lastSyncAt)) void reload();
+  }, [latestId, lastSyncAt, data?.connected, reload]);
+
   // Check for new email once when the page opens (if the last check is old).
   useEffect(() => {
     if (!data?.connected || autoSynced.current) return;
@@ -82,13 +99,11 @@ export function InboxPage() {
   const needsYou = tab === "all" && !q ? shown.filter((e) => !e.isRead && NEEDS_YOU.has(e.category)) : [];
   const rest = shown.filter((e) => !needsYou.includes(e));
 
-  async function open(e: InboxEmail) {
-    // Opens the conversation in Gmail (the account you connected), and marks it read here.
-    window.open(`https://mail.google.com/mail/?authuser=${encodeURIComponent(data?.email ?? "")}#all/${e.threadId}`, "_blank", "noopener");
-    if (!e.isRead) {
-      setData((d) => d && { ...d, emails: d.emails.map((x) => (x.id === e.id ? { ...x, isRead: true } : x)) });
-      await markEmailRead(e.id).catch(() => {});
-    }
+  // Opens the email here, in the reader (it's marked read when the server fetches it).
+  function open(e: InboxEmail) {
+    setReading(e);
+    if (!e.isRead) setData((d) => d && { ...d, emails: d.emails.map((x) => (x.id === e.id ? { ...x, isRead: true } : x)) });
+    window.scrollTo({ top: 0 });
   }
 
   async function undo(e: InboxEmail) {
@@ -133,7 +148,7 @@ export function InboxPage() {
           <p className="muted">Connect Gmail and JobMatch sorts recruiter messages, interview invites, assessments, offers and rejections into tabs, and keeps your Applications up to date.</p>
           <ul className="connect-points">
             <li><b>Read-only.</b> JobMatch can never send, change or delete your email.</li>
-            <li><b>Only job emails</b>, and only the sender, subject and a short preview, never the full message.</li>
+            <li><b>Only job emails.</b> The list keeps just the sender, subject and a short preview. When you open an email, its full text is loaded from Gmail to show you, and never saved.</li>
             <li><b>Disconnect any time.</b> That cancels the access at Google and deletes what JobMatch saved.</li>
           </ul>
           {import.meta.env.VITE_DEMO === "true" ? (
@@ -148,11 +163,25 @@ export function InboxPage() {
     );
   }
 
+  // ---- reading one email ----
+  if (data?.connected && reading) {
+    const current = data.emails.find((x) => x.id === reading.id) ?? reading;
+    return (
+      <div className="tracker inbox">
+        <EmailReader
+          email={current}
+          onBack={() => setReading(null)}
+          onUndo={current.statusChange ? () => void undo(current).then(() => setReading((r) => (r ? { ...r, statusChange: null } : r))) : undefined}
+        />
+      </div>
+    );
+  }
+
   // ---- connected ----
   // One email (a plain function, not a component, so React doesn't re-create rows on every render).
   const row = (e: InboxEmail) => (
     <li key={e.id} className={`mail-row${e.isRead ? "" : " unread"}`}>
-      <button type="button" className="mail-open" onClick={() => void open(e)} aria-label={`${e.isRead ? "" : "Unread. "}${e.fromName}: ${e.subject}. Opens in Gmail`}>
+      <button type="button" className="mail-open" onClick={() => open(e)} aria-label={`${e.isRead ? "" : "Unread. "}${e.fromName}: ${e.subject}`}>
         <span className="mail-avatar" style={{ background: companyColor(e.application?.company ?? e.fromName) }} aria-hidden="true">{(e.application?.company ?? e.fromName).charAt(0).toUpperCase()}</span>
         <span className="mail-body">
           <span className="mail-top">
@@ -203,7 +232,7 @@ export function InboxPage() {
         <span className="inbox-account">
           <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></svg>
           {data.email}
-          <span className="muted">· {data.lastSyncAt ? `checked ${ago(data.lastSyncAt) === "now" ? "just now" : `${ago(data.lastSyncAt)} ago`}` : "not checked yet"}</span>
+          <span className="muted">· {data.lastSyncAt ? `checked ${ago(data.lastSyncAt) === "now" ? "just now" : `${ago(data.lastSyncAt)} ago`}` : "not checked yet"} · checks every few minutes</span>
           <button type="button" className="link-quiet" onClick={() => void disconnect()}>Disconnect</button>
         </span>
         <button type="button" className="link-quiet strong" onClick={() => void markAll()} disabled={!unread.all}>Mark all read</button>

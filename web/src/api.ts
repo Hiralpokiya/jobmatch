@@ -245,3 +245,17 @@ export async function fetchActiveResumeName(): Promise<string | null> {
   const list = (await json(await fetch("/api/resumes"))) as { name: string; isActive: boolean }[];
   return list.find((r) => r.isActive)?.name ?? null;
 }
+
+// Cheap check for new mail (unread count + newest email id), asked every minute.
+export async function fetchInboxStatus(): Promise<{ unread: number; lastSyncAt: string | null; latestId: number | null }> {
+  return json(await fetch("/api/inbox/status"));
+}
+
+// The full email, fetched from Gmail when you open it (shown, never stored).
+export interface FullEmail {
+  from: string; to: string; date: string; subject: string;
+  html: string | null; text: string | null; attachments: string[]; gmailLink: string;
+}
+export async function fetchEmailMessage(id: number): Promise<FullEmail> {
+  return json(await fetch(`/api/inbox/${id}/message`));
+}

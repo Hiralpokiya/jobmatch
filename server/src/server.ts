@@ -40,7 +40,7 @@ import { revokeToken } from "./gmail.js";
 import { authRouter, requireUser, sessionUser, userOf, type CurrentUser } from "./authRoutes.js";
 import { googleConfig, type GoogleConfig } from "./google.js";
 import { aiLimit, aiLimitConfig, pgAiUsageStore, type AiLimitConfig, type AiUsageStore } from "./aiLimit.js";
-import { pgInboxStore, type InboxStore } from "./inbox.js";
+import { connectedUsers, pgInboxStore, syncInbox, syncOnce, type InboxStore } from "./inbox.js";
 import { inboxRouter } from "./inboxRoutes.js";
 import { pgSettingsStore, settingsRouter, type SettingsStore } from "./settings.js";
 import { profileFromResume } from "./resumeProfile.js";
@@ -231,6 +231,7 @@ export interface AppDeps {
   connections?: (userId: number) => ConnectionStore;
   profile?: (userId: number) => ProfileStore;
   inbox?: (userId: number) => InboxStore;
+  connectedUsers?: () => Promise<{ id: number; email: string }[]>; // people with Gmail connected
   settings?: (userId: number) => SettingsStore;
   secretBox?: () => Promise<SecretBox>;   // encrypts the Gmail refresh token
   users?: UserStore;
@@ -489,6 +490,30 @@ export function createApp(deps: AppDeps = {}) {
     }
   });
 
+  // Background Gmail checking: every few minutes, read new job emails for everyone who connected Gmail,
+  // so the Inbox and Applications stay up to date without anyone clicking "Check for new email".
+  // Returns a function that runs one round (tests call it directly; the server runs it on a timer).
+  const checkAllInboxes = async () => {
+    if (!google) return { users: 0, added: 0 };
+    const people = await (deps.connectedUsers ?? (() => connectedUsers(db())))();
+    let added = 0;
+    for (const u of people) {
+      try {
+        const r = await syncOnce(u.id, async () => syncInbox({
+          inbox: inboxFor(u.id), applications: applicationsFor(u.id), google, box: await box(),
+          chat: (deps.chat ?? liveChat)(),
+          allowAI: async () => aiLimits.unlimited.has(u.email) || (await aiUsage.increment(u.id, "inbox")) <= aiLimits.perDay,
+          fetchFn: deps.fetchFn,
+        }));
+        added += r?.added ?? 0;
+      } catch (err) {
+        console.warn(`Background Gmail check failed for user ${u.id}: ${(err as Error).message}`);
+      }
+    }
+    return { users: people.length, added };
+  };
+  app.locals.checkAllInboxes = checkAllInboxes;
+
   return app;
 }
 
@@ -527,6 +552,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       fetch(`${publicUrl}/health`, { signal: AbortSignal.timeout(30_000) }).catch(() => {});
     }, 10 * 60 * 1000).unref();
     console.log(`Keep-awake: visiting ${publicUrl}/health every 10 minutes`);
+  }
+  // Background Gmail checking. INBOX_CHECK_MINUTES (default 3); 0 turns it off.
+  const every = Number(process.env.INBOX_CHECK_MINUTES ?? 3);
+  if (googleConfig() && every > 0) {
+    const round = () => (app.locals.checkAllInboxes as () => Promise<{ users: number; added: number }>)()
+      .then((r) => { if (r.added) console.log(`Background Gmail check: ${r.added} new job emails for ${r.users} people`); })
+      .catch((err) => console.warn(`Background Gmail check failed: ${(err as Error).message}`));
+    setTimeout(round, 30_000); // first round shortly after starting
+    setInterval(round, every * 60_000).unref();
+    console.log(`Gmail: checking connected inboxes every ${every} minutes`);
   }
   // Shown in the hosting logs, so a wrong Google setting is easy to spot.
   const g = googleConfig();

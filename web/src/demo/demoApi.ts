@@ -173,8 +173,16 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
 
   // inbox (sample data, nothing is read from anyone's email)
   if (p === "/api/inbox" && method === "GET") return ok({ googleReady: true, connected: inboxConnected, email: inboxConnected ? "alex.rivera@example.com" : null, lastSyncAt: inboxConnected ? hoursAgo(0.05) : null, emails: inboxConnected ? inbox : [] });
+  if (p === "/api/inbox/status") return ok({ unread: inboxConnected ? inbox.filter((e) => !e.isRead).length : 0, lastSyncAt: hoursAgo(0.05), latestId: inbox[0]?.id ?? null });
   if (p === "/api/inbox/sync") return ok({ added: 0, moved: [], sortedByAI: 0, hidden: 0 });
   if (p === "/api/inbox/read-all") { inbox = inbox.map((e) => ({ ...e, isRead: true })); return ok({ ok: true }); }
+  if (/^\/api\/inbox\/\d+\/message$/.test(p)) {
+    const e = inbox.find((x) => x.id === Number(p.split("/")[3]));
+    if (!e) return fail(404, "Email not found.");
+    inbox = inbox.map((x) => (x.id === e.id ? { ...x, isRead: true } : x));
+    return ok({ from: e.fromName, to: "alex.rivera@example.com", date: e.receivedAt, subject: e.subject, text: null, attachments: [], gmailLink: "https://mail.google.com/",
+      html: `<p>Hi Alex,</p><p>${e.snippet}</p><p>This is a sample email in the JobMatch demo. With Gmail connected, your real job emails open right here.</p><p>Best,<br>${e.fromName}</p>` });
+  }
   if (/^\/api\/inbox\/\d+\/read$/.test(p)) { const id = Number(p.split("/")[3]); inbox = inbox.map((e) => (e.id === id ? { ...e, isRead: true } : e)); return ok({ ok: true }); }
   if (/^\/api\/inbox\/\d+\/undo$/.test(p)) {
     const id = Number(p.split("/")[3]);
