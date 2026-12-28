@@ -43,7 +43,7 @@ const SECTIONS: { title: string; fields: { key: Key; label: string; type?: strin
   },
 ];
 
-export function ProfilePage() {
+export function ProfilePage({ onRedoSetup }: { onRedoSetup?: () => void }) {
   const [profile, setProfile] = useState<Profile>({});
   const [saved, setSaved] = useState<Profile>({});
   const [message, setMessage] = useState<string | null>(null);
@@ -196,6 +196,15 @@ export function ProfilePage() {
           <li>Pin <b>JobMatch Autofill</b> from the puzzle-piece menu.</li>
         </ol>
       </details>
+      {onRedoSetup && (
+        <section className="redo-setup">
+          <div>
+            <b>Setup</b>
+            <p className="muted">Answer the 3 setup questions again: what you're looking for, your resume, and this profile.</p>
+          </div>
+          <button type="button" className="btn" onClick={onRedoSetup}>Redo setup</button>
+        </section>
+      )}
       {import.meta.env.VITE_DEMO !== "true" && <DeleteAccount />}
     </form>
   );

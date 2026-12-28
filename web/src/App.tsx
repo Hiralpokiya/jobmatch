@@ -1,7 +1,7 @@
 // The page. Loads matches from the API, shows them as cards, and opens a full page per job.
 // The open job lives in the URL (/jobs/<id>), so the browser's Back button works.
 import { useEffect, useState } from "react";
-import { fetchMatches, fetchSettings, saveApplication, saveSettings } from "./api";
+import { fetchMatches, fetchSettings, markOnboarded, saveApplication, saveSettings } from "./api";
 import { DEFAULT_FILTERS, type FilterOptions, type Match, type MatchesResponse, type Sort } from "./types";
 import { Sidebar, type Page } from "./components/Sidebar";
 import { ApplicationsBoard } from "./components/ApplicationsBoard";
@@ -15,6 +15,7 @@ import { JobPage } from "./components/JobPage";
 import { ApplyDialog } from "./components/ApplyDialog";
 import { ProfilePage } from "./components/ProfilePage";
 import { InboxPage } from "./components/InboxPage";
+import { Onboarding } from "./components/Onboarding";
 import type { AuthUser } from "./components/AuthGate";
 
 // "/jobs/greenhouse%3A123" -> "greenhouse:123"
@@ -45,16 +46,33 @@ export default function App({ user, onSignOut }: AppProps) {
   const [listPage, setListPage] = useState(1); // which page of 10 jobs
   // Your saved filters load first (they stay the same after signing out and back in).
   const [settingsReady, setSettingsReady] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false); // new accounts: the 3-step setup first
   useEffect(() => {
     fetchSettings()
       .then((saved) => {
         if (saved.filters) setFilters({ ...DEFAULT_FILTERS, ...saved.filters });
         if (saved.sort) setSort(saved.sort);
+        if (saved.onboarded === false && import.meta.env.VITE_DEMO !== "true") setSetupOpen(true);
       })
       .catch(() => {}) // no saved settings yet: start with every job
       .finally(() => setSettingsReady(true));
   }, []);
   const remember = (f: FilterOptions, s: Sort) => void saveSettings(f, s).catch(() => {});
+
+  // Setup finished: open Jobs with the filters it set (null = skipped: keep every job).
+  function setupDone(next: FilterOptions | null) {
+    if (next) { setFilters(next); setSort("strongNew"); }
+    setSetupOpen(false);
+    setListPage(1);
+    setData(null); // reload the list (and match scores, now that there may be a resume)
+    setPage("matches");
+    window.history.pushState(null, "", "/");
+  }
+
+  async function redoSetup() {
+    await markOnboarded(false).catch(() => {});
+    setSetupOpen(true);
+  }
 
   // Apply flow: "opened" = you clicked Apply and went to the posting; "asking" = the pop-up is showing.
   const [applyJob, setApplyJob] = useState<{ match: Match; step: "opened" | "asking" } | null>(null);
@@ -171,6 +189,8 @@ export default function App({ user, onSignOut }: AppProps) {
 
   const openMatch = data?.matches.find((m) => m.id === openJobId) ?? null;
 
+  if (setupOpen) return <Onboarding user={user} onDone={setupDone} />;
+
   return (
     <div className="layout">
       <Sidebar user={user} onSignOut={import.meta.env.VITE_DEMO === "true" ? undefined : onSignOut} matchCount={data ? (data.total ?? data.funnel.eligible) : null} page={page} onNavigate={(p) => { setPage(p); setOpenJobId(null); window.history.pushState(null, "", PATHS[p] ?? "/"); }} />
@@ -189,7 +209,7 @@ export default function App({ user, onSignOut }: AppProps) {
                 <p>Your answers for job application forms. The JobMatch Autofill extension types them in; you review and submit.</p>
               </div>
             </header>
-            <ProfilePage />
+            <ProfilePage onRedoSetup={import.meta.env.VITE_DEMO === "true" ? undefined : () => void redoSetup()} />
           </>
         ) : page === "resumes" ? (
           <>

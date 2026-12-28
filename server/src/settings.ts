@@ -6,24 +6,33 @@ import { parseFilterOptions, parseSort, type FilterOptions, type Sort } from "./
 export interface Settings {
   filters: FilterOptions | null;
   sort: Sort | null;
+  onboarded?: boolean; // finished (or skipped) the setup after sign-up
 }
 
 export interface SettingsStore {
   get(): Promise<Settings>;
   save(s: Settings): Promise<void>;
+  setOnboarded(done: boolean): Promise<void>;
 }
 
 export function pgSettingsStore(pool: pg.Pool, userId: number): SettingsStore {
   return {
     async get() {
-      const { rows } = await pool.query("SELECT filters, sort FROM user_settings WHERE user_id = $1", [userId]);
-      return { filters: rows[0]?.filters ?? null, sort: rows[0]?.sort ?? null };
+      const { rows } = await pool.query("SELECT filters, sort, onboarded_at FROM user_settings WHERE user_id = $1", [userId]);
+      return { filters: rows[0]?.filters ?? null, sort: rows[0]?.sort ?? null, onboarded: !!rows[0]?.onboarded_at };
     },
     async save(s) {
       await pool.query(
         `INSERT INTO user_settings (user_id, filters, sort, updated_at) VALUES ($1, $2, $3, now())
          ON CONFLICT (user_id) DO UPDATE SET filters = EXCLUDED.filters, sort = EXCLUDED.sort, updated_at = now()`,
         [userId, s.filters ? JSON.stringify(s.filters) : null, s.sort],
+      );
+    },
+    async setOnboarded(done) {
+      await pool.query(
+        `INSERT INTO user_settings (user_id, onboarded_at) VALUES ($1, CASE WHEN $2 THEN now() END)
+         ON CONFLICT (user_id) DO UPDATE SET onboarded_at = CASE WHEN $2 THEN now() END`,
+        [userId, done],
       );
     },
   };
@@ -55,6 +64,15 @@ export function settingsRouter(store: SettingsStore) {
       const settings: Settings = { filters: cleanFilters(req.body?.filters), sort: req.body?.sort ? parseSort(req.body.sort) : null };
       await store.save(settings);
       res.json(settings);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+  // POST /api/settings/onboarded { done } -> setup finished or skipped (done=false: show it again, "Redo setup")
+  router.post("/onboarded", async (req, res) => {
+    try {
+      await store.setOnboarded(req.body?.done !== false);
+      res.json({ ok: true });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }

@@ -227,9 +227,21 @@ export async function deleteAccount(email: string): Promise<void> {
 }
 
 // Your saved job-list filters and sort order (kept on your account, same on every device).
-export async function fetchSettings(): Promise<{ filters: FilterOptions | null; sort: Sort | null }> {
+export async function fetchSettings(): Promise<{ filters: FilterOptions | null; sort: Sort | null; onboarded?: boolean }> {
   return json(await fetch("/api/settings"));
 }
 export async function saveSettings(filters: FilterOptions, sort: Sort): Promise<void> {
   await json(await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ filters, sort }) }));
+}
+
+// Setup after sign-up
+export async function markOnboarded(done = true): Promise<void> {
+  await json(await fetch("/api/settings/onboarded", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done }) }));
+}
+export async function fetchProfileSuggestions(): Promise<Profile> {
+  return json(await fetch("/api/profile/suggestions"));
+}
+export async function fetchActiveResumeName(): Promise<string | null> {
+  const list = (await json(await fetch("/api/resumes"))) as { name: string; isActive: boolean }[];
+  return list.find((r) => r.isActive)?.name ?? null;
 }

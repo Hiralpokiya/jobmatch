@@ -116,7 +116,7 @@ describe("GET /api/matches pages", () => {
 describe("saved filters", () => {
   it("keeps your filters and sort order, and stores only known values", async () => {
     let saved: unknown = { filters: null, sort: null };
-    const settings = { get: async () => saved as never, save: async (s: unknown) => { saved = s; } };
+    const settings = { get: async () => saved as never, save: async (s: unknown) => { saved = s; }, setOnboarded: async () => {} };
     const app = createApp({ ...testDeps(), settings: () => settings });
     const server = app.listen(0);
     const { port } = server.address() as { port: number };

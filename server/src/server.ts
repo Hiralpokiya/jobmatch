@@ -43,6 +43,7 @@ import { aiLimit, aiLimitConfig, pgAiUsageStore, type AiLimitConfig, type AiUsag
 import { pgInboxStore, type InboxStore } from "./inbox.js";
 import { inboxRouter } from "./inboxRoutes.js";
 import { pgSettingsStore, settingsRouter, type SettingsStore } from "./settings.js";
+import { profileFromResume } from "./resumeProfile.js";
 import { loadSecretBox, type SecretBox } from "./secretBox.js";
 
 // Load secrets from jobmatch/.env (OPENAI_API_KEY) if the file exists.
@@ -326,6 +327,15 @@ export function createApp(deps: AppDeps = {}) {
   app.use("/api/applications", forUser((u) => applicationsRouter(applicationsFor(u.id), (jobId) => resumeForJob(u.id, jobId))));
   // Changing your active resume clears your cached matches, so the next load re-scores against it.
   app.use("/api/resumes", forUser((u) => resumesRouter(resumesFor(u.id), async () => clearFor(u.id))));
+  // GET /api/profile/suggestions -> autofill details read from your active resume (for the setup step).
+  app.get("/api/profile/suggestions", async (_req, res) => {
+    try {
+      const text = await activeResumeText(resumesFor(userOf(res).id)).catch(() => null);
+      res.json(text ? profileFromResume(text) : {});
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
   app.use("/api/profile", forUser((u) => profileRouter(profileFor(u.id))));
   app.use("/api/settings", forUser((u) => settingsRouter(settingsFor(u.id))));
   // Gmail inbox. Sorting unclear emails with AI counts as one AI use per check, within the daily limit.
