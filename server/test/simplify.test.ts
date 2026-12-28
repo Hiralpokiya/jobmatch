@@ -71,3 +71,35 @@ describe("SimplifyJobs lists", () => {
     expect(discovered.jobs.map((j) => j.title)).toEqual(["Software Engineer"]);
   });
 });
+
+describe("streaming the big list files", () => {
+  const entries = [
+    { id: "1", title: 'Engineer {Platform} "Core"', company_name: "A\\B }{", url: "u1", active: true },
+    { id: "2", title: "Data [ML] Engineer", company_name: "Ünïcödé Co", url: "u2", active: false, locations: ["NYC", "SF"] },
+    { id: "3", title: "SWE", company_name: "C", url: "u3", nested: { a: { b: "}" } }, active: true },
+  ];
+  const text = JSON.stringify(entries, null, 2);
+
+  it("finds every object, wherever the chunks are cut", async () => {
+    const { ArrayStream } = await import("../src/sources/simplify.js");
+    for (let cut = 1; cut < text.length; cut += 1) {
+      const got: unknown[] = [];
+      const p = new ArrayStream((raw) => got.push(JSON.parse(raw)));
+      p.push(text.slice(0, cut));
+      p.push(text.slice(cut));
+      expect(got).toEqual(entries);
+      expect(p.sawArray).toBe(true);
+    }
+  });
+
+  it("keeps only what's asked, from a streamed response", async () => {
+    const { fetchList } = await import("../src/sources/simplify.js");
+    const bytes = new TextEncoder().encode(text);
+    const body = new ReadableStream({ start(c) { for (let i = 0; i < bytes.length; i += 7) c.enqueue(bytes.slice(i, i + 7)); c.close(); } });
+    const fetchFn = (async () => new Response(body)) as unknown as typeof fetch;
+    const kept = await fetchList({ name: "L", kind: "newgrad", url: "x" }, fetchFn, (e) => e.active !== false);
+    expect(kept.map((e) => e.id)).toEqual(["1", "3"]);
+    const bad = (async () => new Response('{"error":"nope"}')) as unknown as typeof fetch;
+    await expect(fetchList({ name: "L", kind: "newgrad", url: "x" }, bad)).rejects.toThrow("unexpected format");
+  });
+});

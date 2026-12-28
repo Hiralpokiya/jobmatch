@@ -121,10 +121,59 @@ export function discoverBoards(entries: SimplifyEntry[], known: Company[], max =
   ].map(({ latest: _l, ...c }) => c);
 }
 
-export async function fetchList(list: ListSource, fetchFn: typeof fetch = fetch): Promise<SimplifyEntry[]> {
-  const res = await fetchFn(list.url, { signal: AbortSignal.timeout(30_000) });
-  if (!res.ok) throw new Error(`${list.name}: HTTP ${res.status}`);
-  const body = (await res.json()) as unknown;
-  if (!Array.isArray(body)) throw new Error(`${list.name}: unexpected format`);
-  return body as SimplifyEntry[];
+// Reads a list as it downloads and keeps only the entries `keep` accepts.
+// The files are big (12-14 MB, ~18,000 entries each, mostly closed or old), and parsing a whole file
+// at once costs ~150 MB of memory, enough to crash a small 512 MB server. Streaming keeps it to a few MB.
+export async function fetchList(list: ListSource, fetchFn: typeof fetch = fetch, keep: (e: SimplifyEntry) => boolean = () => true): Promise<SimplifyEntry[]> {
+  const res = await fetchFn(list.url, { signal: AbortSignal.timeout(60_000) });
+  if (!res.ok || !res.body) throw new Error(`${list.name}: HTTP ${res.status}`);
+  const kept: SimplifyEntry[] = [];
+  const parser = new ArrayStream((raw) => {
+    const e = JSON.parse(raw) as SimplifyEntry;
+    if (keep(e)) kept.push(e);
+  });
+  const decoder = new TextDecoder();
+  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) parser.push(decoder.decode(chunk, { stream: true }));
+  parser.push(decoder.decode());
+  if (!parser.sawArray) throw new Error(`${list.name}: unexpected format`);
+  return kept;
+}
+
+// Splits a JSON array of objects into its objects' text, one at a time, while it streams in.
+// Tracks {} depth and skips braces inside strings (with \" escapes).
+export class ArrayStream {
+  sawArray = false;
+  private depth = 0;
+  private inString = false;
+  private escaped = false;
+  private current: string[] = [];
+  constructor(private onObject: (json: string) => void) {}
+
+  push(text: string) {
+    let start = this.depth > 0 ? 0 : -1;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (this.inString) {
+        if (this.escaped) this.escaped = false;
+        else if (c === "\\") this.escaped = true;
+        else if (c === '"') this.inString = false;
+        continue;
+      }
+      if (c === "[" && this.depth === 0) this.sawArray = true;
+      else if (c === '"') this.inString = this.depth > 0;
+      else if (c === "{") {
+        if (this.depth === 0) start = i;
+        this.depth++;
+      } else if (c === "}" && this.depth > 0) {
+        this.depth--;
+        if (this.depth === 0) {
+          this.current.push(text.slice(start, i + 1));
+          this.onObject(this.current.join(""));
+          this.current = [];
+          start = -1;
+        }
+      }
+    }
+    if (this.depth > 0 && start >= 0) this.current.push(text.slice(start));
+  }
 }

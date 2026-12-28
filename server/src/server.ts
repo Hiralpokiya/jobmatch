@@ -104,6 +104,7 @@ function collectNow(): Promise<Collected> {
     const jobs = [...boards.jobs, ...adzuna.jobs, ...fromLists];
     const errors = [...boards.errors, ...adzuna.errors, ...lists.errors];
     console.log(`Lists: ${lists.jobs.length} open jobs (${fromLists.length} kept), ${lists.discovered.length} companies auto-discovered`);
+    console.log(`Memory after collecting: ${Math.round(process.memoryUsage().rss / 1e6)} MB`);
     // Safety net: if the job boards were unreachable (network trouble), this run finds far fewer jobs.
     // Don't let a bad run replace a good collection: keep the old jobs and report the problem.
     if (collected && jobs.length < collected.jobs.length * 0.5) {
@@ -139,7 +140,7 @@ async function gatherLists(companies: Company[]): Promise<{ jobs: Job[]; discove
   const errors: string[] = [];
   await Promise.all(sources.map(async (src) => {
     try {
-      const open = openEntries(await fetchList(src));
+      const open = await fetchList(src, fetch, (e) => openEntries([e]).length === 1);
       entries.push(...open);
       jobs.push(...toJobs(open, src));
     } catch (err) {
