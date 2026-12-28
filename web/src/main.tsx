@@ -4,12 +4,16 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { AuthGate } from "./components/AuthGate";
+import { LegalPage } from "./components/LegalPage";
 import "./styles.css";
+
+const PUBLIC_PAGE = ({ "/privacy": "privacy", "/terms": "terms" } as const)[window.location.pathname as "/privacy" | "/terms"] ?? null;
 
 function start() {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      <AuthGate>{(user, signOut) => <App user={user} onSignOut={signOut} />}</AuthGate>
+      {/* /privacy and /terms are public: no sign-in needed (Google's consent screen links to them). */}
+      {PUBLIC_PAGE ? <LegalPage page={PUBLIC_PAGE} /> : <AuthGate>{(user, signOut) => <App user={user} onSignOut={signOut} />}</AuthGate>}
     </StrictMode>,
   );
 }

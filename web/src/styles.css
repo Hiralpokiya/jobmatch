@@ -707,3 +707,15 @@ a.app-resume:hover { text-decoration: underline; }
   .mail-link { margin: -4px 14px 12px 64px; }
   .inbox .tracker-tabs { flex-wrap: nowrap; overflow-x: auto; }
 }
+
+/* Privacy policy / terms */
+.legal { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; line-height: 1.6; font-size: 15px; }
+.legal-brand { font: 700 20px "Space Grotesk", sans-serif; color: var(--ink); text-decoration: none; }
+.legal h1 { margin: 28px 0 4px; font-size: 32px; }
+.legal h2 { margin: 28px 0 8px; font-size: 19px; }
+.legal ul { padding-left: 20px; }
+.legal li { margin: 6px 0; }
+.legal a { color: var(--accent); }
+.legal footer { margin-top: 40px; font-size: 13px; }
+.auth-legal { margin: 0; text-align: center; font-size: 12px; color: var(--muted); }
+.auth-legal a { color: var(--muted); }

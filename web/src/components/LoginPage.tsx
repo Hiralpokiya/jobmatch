@@ -115,6 +115,7 @@ export function LoginPage({ google, onSignedIn }: Props) {
             <>Already have an account? <button type="button" className="link-button" onClick={() => switchTo("signin")}>Sign in</button></>
           )}
         </p>
+        <p className="auth-legal"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>
       </div>
     </main>
   );
