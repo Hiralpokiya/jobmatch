@@ -1,7 +1,7 @@
 // The page. Loads matches from the API, shows them as cards, and opens a full page per job.
 // The open job lives in the URL (/jobs/<id>), so the browser's Back button works.
 import { useEffect, useState } from "react";
-import { fetchMatches, saveApplication } from "./api";
+import { fetchMatches, fetchSettings, saveApplication, saveSettings } from "./api";
 import { DEFAULT_FILTERS, type FilterOptions, type Match, type MatchesResponse, type Sort } from "./types";
 import { Sidebar, type Page } from "./components/Sidebar";
 import { ApplicationsBoard } from "./components/ApplicationsBoard";
@@ -43,6 +43,18 @@ export default function App({ user, onSignOut }: AppProps) {
   const [filters, setFilters] = useState<FilterOptions>(DEFAULT_FILTERS); // starts with every filter on "Any"
   const [sort, setSort] = useState<Sort>("strongNew");
   const [listPage, setListPage] = useState(1); // which page of 10 jobs
+  // Your saved filters load first (they stay the same after signing out and back in).
+  const [settingsReady, setSettingsReady] = useState(false);
+  useEffect(() => {
+    fetchSettings()
+      .then((saved) => {
+        if (saved.filters) setFilters({ ...DEFAULT_FILTERS, ...saved.filters });
+        if (saved.sort) setSort(saved.sort);
+      })
+      .catch(() => {}) // no saved settings yet: start with every job
+      .finally(() => setSettingsReady(true));
+  }, []);
+  const remember = (f: FilterOptions, s: Sort) => void saveSettings(f, s).catch(() => {});
 
   // Apply flow: "opened" = you clicked Apply and went to the posting; "asking" = the pop-up is showing.
   const [applyJob, setApplyJob] = useState<{ match: Match; step: "opened" | "asking" } | null>(null);
@@ -108,12 +120,14 @@ export default function App({ user, onSignOut }: AppProps) {
   // Changing a filter or the order starts again at page 1.
   function changeFilters(next: FilterOptions) {
     setFilters(next);
+    remember(next, sort);
     setListPage(1);
     load(false, next, 1);
   }
 
   function changeSort(next: Sort) {
     setSort(next);
+    remember(filters, next);
     setListPage(1);
     load(false, filters, 1, next);
   }
@@ -152,8 +166,8 @@ export default function App({ user, onSignOut }: AppProps) {
   // Loads matches when the Matches page is shown and we don't have them yet
   // (first visit, or after you switched resumes on the Resumes page).
   useEffect(() => {
-    if (page === "matches" && data === null) load();
-  }, [page, data]);
+    if (page === "matches" && data === null && settingsReady) load();
+  }, [page, data, settingsReady]);
 
   const openMatch = data?.matches.find((m) => m.id === openJobId) ?? null;
 

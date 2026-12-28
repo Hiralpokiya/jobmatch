@@ -112,3 +112,23 @@ describe("GET /api/matches pages", () => {
     expect((await get(app(), "/api/matches?pageSize=10&page=-4")).body.page).toBe(1);
   });
 });
+
+describe("saved filters", () => {
+  it("keeps your filters and sort order, and stores only known values", async () => {
+    let saved: unknown = { filters: null, sort: null };
+    const settings = { get: async () => saved as never, save: async (s: unknown) => { saved = s; } };
+    const app = createApp({ ...testDeps(), settings: () => settings });
+    const server = app.listen(0);
+    const { port } = server.address() as { port: number };
+    const call = (method: string, body?: unknown) => fetch(`http://127.0.0.1:${port}/api/settings`, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined }).then((r) => r.json());
+    try {
+      expect(await call("GET")).toEqual({ filters: null, sort: null });
+      const put = await call("PUT", { sort: "newest", filters: { levels: ["entry", "wizard"], countries: ["United States"], workTypes: ["remote"], roles: [], off: ["location", "nonsense"], postedWithinHours: 168, roleMode: "show" } });
+      expect(put.sort).toBe("newest");
+      expect(put.filters).toMatchObject({ levels: ["entry"], countries: ["United States"], workTypes: ["remote"], postedWithinHours: 168, off: ["location"] });
+      expect(await call("GET")).toEqual(put);
+    } finally {
+      server.close();
+    }
+  });
+});

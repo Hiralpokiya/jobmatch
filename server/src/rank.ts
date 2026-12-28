@@ -7,7 +7,7 @@ import { cosine } from "./similarity.js";
 import type { EmbedFn, Vector } from "./embeddings.js";
 import type { Match } from "./matches.js";
 import { fitLabels } from "./fit.js";
-import { keywordReport } from "./keywords.js";
+import { cachedSkills, reportFromSkills } from "./keywords.js";
 
 const SIMILARITY_WEIGHT = 0.6;
 const SKILLS_WEIGHT = 0.4;
@@ -40,8 +40,9 @@ export async function rankMatches(
   // Not scored yet: assume the middle, so the job is judged on skills for now.
   const spread = (s: number | null) => (s === null ? 0.5 : hi > lo ? (s - lo) / (hi - lo) : 0.5);
 
+  const have = new Set(cachedSkills(resume)); // read the resume once, not once per job
   const scored = matches.map((m, i) => {
-    const report = keywordReport(resume, texts[i]);
+    const report = reportFromSkills(have, texts[i]);
     const total = report.matched.length + report.missing.length;
     const coverage = total ? report.matched.length / total : 0.5; // job names no known skills: neutral
     const score = SIMILARITY_WEIGHT * spread(similarity[i]) + SKILLS_WEIGHT * coverage;

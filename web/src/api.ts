@@ -225,3 +225,11 @@ export const disconnectGmail = async (): Promise<void> => { await json(await fet
 export async function deleteAccount(email: string): Promise<void> {
   await json(await fetch("/api/account", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) }));
 }
+
+// Your saved job-list filters and sort order (kept on your account, same on every device).
+export async function fetchSettings(): Promise<{ filters: FilterOptions | null; sort: Sort | null }> {
+  return json(await fetch("/api/settings"));
+}
+export async function saveSettings(filters: FilterOptions, sort: Sort): Promise<void> {
+  await json(await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ filters, sort }) }));
+}

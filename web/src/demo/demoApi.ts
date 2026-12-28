@@ -188,6 +188,8 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
   if (p === "/api/gmail" && method === "DELETE") { inboxConnected = false; return ok({ ok: true }); }
   if (p === "/api/gmail/connect") return fail(400, "The demo can't connect a real Gmail. Run JobMatch locally to try it.");
 
+  if (p === "/api/settings") return ok(method === "PUT" ? (body as object) : { filters: null, sort: null }); // demo: not kept
+
   if (p === "/api/matches") {
     if (q.get("refresh") === "1") await fetchLive(true);                   // Run collector: wait for live jobs
     else if (liveLoad) await Promise.race([liveLoad, wait(3500)]);      // first visit: live if it's quick, else snapshot

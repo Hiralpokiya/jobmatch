@@ -111,9 +111,29 @@ export interface KeywordReport {
   coverage: number;  // matched / skills in the job, 0..1 (0 if the job lists none we know)
 }
 
+// Skills found in a text, remembered by text (the same job text is checked on every page load).
+const skillsCache = new Map<string, string[]>();
+export function cachedSkills(text: string): string[] {
+  let found = skillsCache.get(text);
+  if (!found) {
+    if (skillsCache.size > 30_000) skillsCache.clear(); // bounded: a few collections' worth
+    found = extractSkills(text);
+    skillsCache.set(text, found);
+  }
+  return found;
+}
+
+// Like keywordReport, when you already have the resume's skills (rank all jobs: read the resume once).
+export function reportFromSkills(have: Set<string>, jobText: string): KeywordReport {
+  const wanted = cachedSkills(jobText);
+  const matched = wanted.filter((s) => have.has(s));
+  const missing = wanted.filter((s) => !have.has(s));
+  return { matched, missing, coverage: wanted.length ? Number((matched.length / wanted.length).toFixed(2)) : 0 };
+}
+
 export function keywordReport(resume: string, job: string): KeywordReport {
-  const have = new Set(extractSkills(resume));
-  const wanted = extractSkills(job);
+  const have = new Set(cachedSkills(resume));
+  const wanted = cachedSkills(job);
   const matched = wanted.filter((s) => have.has(s));
   const missing = wanted.filter((s) => !have.has(s));
   return { matched, missing, coverage: wanted.length ? Number((matched.length / wanted.length).toFixed(2)) : 0 };

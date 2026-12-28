@@ -34,12 +34,15 @@ import { collectAdzuna, type AdzunaSearch } from "./sources/adzuna.js";
 import { type Collected } from "./jobCache.js";
 import { layeredJobStore, pgJobStore } from "./jobStore.js";
 import { clearedCookie, pgUserStore, type User, type UserStore } from "./auth.js";
+import { prepareFacts } from "./filters.js";
+import { cachedSkills } from "./keywords.js";
 import { revokeToken } from "./gmail.js";
 import { authRouter, requireUser, sessionUser, userOf, type CurrentUser } from "./authRoutes.js";
 import { googleConfig, type GoogleConfig } from "./google.js";
 import { aiLimit, aiLimitConfig, pgAiUsageStore, type AiLimitConfig, type AiUsageStore } from "./aiLimit.js";
 import { pgInboxStore, type InboxStore } from "./inbox.js";
 import { inboxRouter } from "./inboxRoutes.js";
+import { pgSettingsStore, settingsRouter, type SettingsStore } from "./settings.js";
 import { loadSecretBox, type SecretBox } from "./secretBox.js";
 
 // Load secrets from jobmatch/.env (OPENAI_API_KEY) if the file exists.
@@ -60,6 +63,7 @@ export type Loader = (options: FilterOptions, fresh: boolean, resume: string | n
 // (jobStore.ts). Switching a filter pill only re-runs the (fast) filters, never the download.
 let collected: Collected | null = null;
 let collecting: Promise<Collected> | null = null; // one download at a time, shared by everyone waiting
+const filtered = new Map<string, MatchesResponse>(); // filter results per collection + filter set
 const REFRESH_AFTER = 6 * 60 * 60 * 1000;         // older than this: show it, and refresh in the background
 
 // One database pool for the job store and embedding cache (created on first use).
@@ -97,6 +101,7 @@ function collectNow(): Promise<Collected> {
     if (!jobs.length) throw new Error(`Couldn't reach any job board (${errors.length} failed). Try again in a minute.`);
     const fresh: Collected = { jobs, errors, companies: companies.length, searches: searches.length, at: Date.now() };
     collected = fresh;
+    void prepare(jobs);
     // Shows where the time went, so slow boards are easy to spot.
     const slowest = [...boards.timings].sort((a, b) => b.ms - a.ms).slice(0, 3).map((t) => `${t.name} ${(t.ms / 1000).toFixed(1)}s`).join(", ");
     console.log(`Collected ${jobs.length} jobs in ${((Date.now() - started) / 1000).toFixed(1)}s (slowest: ${slowest})`);
@@ -113,7 +118,18 @@ export async function warmUp(): Promise<void> {
   if (collected) return;
   const started = Date.now();
   collected = await jobStore().load();
-  if (collected) console.log(`Loaded ${collected.jobs.length} saved jobs in ${((Date.now() - started) / 1000).toFixed(1)}s (collected ${new Date(collected.at).toISOString()})`);
+  if (collected) {
+    console.log(`Loaded ${collected.jobs.length} saved jobs in ${((Date.now() - started) / 1000).toFixed(1)}s (collected ${new Date(collected.at).toISOString()})`);
+    void prepare(collected.jobs);
+  }
+}
+
+// Reads every job once in the background (level, visa, country, role, skills), so the first
+// visitor after a restart or a new collection doesn't wait for it.
+async function prepare(jobs: Job[]) {
+  const started = Date.now();
+  await prepareFacts(jobs, (j) => cachedSkills(jobText(j)));
+  console.log(`Prepared ${jobs.length} jobs in ${((Date.now() - started) / 1000).toFixed(1)}s`);
 }
 
 export const liveLoader: Loader = async (options, fresh, resume) => {
@@ -127,8 +143,17 @@ export const liveLoader: Loader = async (options, fresh, resume) => {
   }
   if (!collected) throw new Error("No jobs collected yet.");
   const { jobs } = collected;
-  const result = buildMatches(jobs, collected.companies, [...collected.errors], options);
-  result.searches = collected.searches;
+  // Filtering doesn't depend on who's asking, so one result per filter set is shared by everyone
+  // until the jobs change. Each person then gets their own copy to rank against their resume.
+  const key = `${collected.at}|${optionsKey(options)}`;
+  let base = filtered.get(key);
+  if (!base) {
+    if (filtered.size >= 50) filtered.clear();
+    base = buildMatches(jobs, collected.companies, [...collected.errors], options);
+    base.searches = collected.searches;
+    filtered.set(key, base);
+  }
+  const result: MatchesResponse = { ...base, errors: [...base.errors] };
 
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return result;
@@ -205,6 +230,7 @@ export interface AppDeps {
   connections?: (userId: number) => ConnectionStore;
   profile?: (userId: number) => ProfileStore;
   inbox?: (userId: number) => InboxStore;
+  settings?: (userId: number) => SettingsStore;
   secretBox?: () => Promise<SecretBox>;   // encrypts the Gmail refresh token
   users?: UserStore;
   currentUser?: CurrentUser;     // tests: a fixed user instead of looking up the session cookie
@@ -228,6 +254,7 @@ export function createApp(deps: AppDeps = {}) {
   const connectionsFor = deps.connections ?? ((id: number) => pgConnectionStore(db(), id));
   const profileFor = deps.profile ?? ((id: number) => pgProfileStore(db(), id));
   const inboxFor = deps.inbox ?? ((id: number) => pgInboxStore(db(), id));
+  const settingsFor = deps.settings ?? ((id: number) => pgSettingsStore(db(), id));
   let boxPromise: Promise<SecretBox> | null = null;
   const box = deps.secretBox ?? (() => (boxPromise ??= loadSecretBox()));
   const google = deps.google === undefined ? googleConfig() : deps.google;
@@ -300,6 +327,7 @@ export function createApp(deps: AppDeps = {}) {
   // Changing your active resume clears your cached matches, so the next load re-scores against it.
   app.use("/api/resumes", forUser((u) => resumesRouter(resumesFor(u.id), async () => clearFor(u.id))));
   app.use("/api/profile", forUser((u) => profileRouter(profileFor(u.id))));
+  app.use("/api/settings", forUser((u) => settingsRouter(settingsFor(u.id))));
   // Gmail inbox. Sorting unclear emails with AI counts as one AI use per check, within the daily limit.
   app.use("/api", forUser((u) => inboxRouter({
     user: u,

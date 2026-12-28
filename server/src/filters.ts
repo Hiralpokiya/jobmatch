@@ -103,6 +103,54 @@ export function workTypeOf(job: Job): WorkType {
   return "onsite";
 }
 
+// Everything about a job that doesn't depend on your filters, worked out once per job and remembered
+// (WeakMap: forgotten automatically when the job object is gone). Reading 6,000+ descriptions with
+// regexes on every filter change was the slowest part of the page on a small server.
+interface JobFacts {
+  minYears: number | null;
+  level: Level;
+  why: string[];
+  clearance: boolean;
+  citizenship: boolean;
+  noSponsorship: boolean;
+  role: RoleCategory;
+  countries: string[];
+  workType: WorkType;
+  early: boolean;
+}
+const factsCache = new WeakMap<Job, JobFacts>();
+
+function jobFacts(job: Job): JobFacts {
+  let f = factsCache.get(job);
+  if (!f) {
+    const minYears = minYearsRequired(job.description);
+    const { level, why } = jobLevel(job.title, minYears);
+    const found = detectCountries(`${job.title} ${job.location}`);
+    f = {
+      minYears, level, why,
+      clearance: CLEARANCE.test(job.description),
+      citizenship: CITIZENSHIP.test(job.description),
+      noSponsorship: NO_SPONSORSHIP.test(job.description),
+      role: roleOf(job.title),
+      countries: found.length ? found : [NOT_LISTED],
+      workType: workTypeOf(job),
+      early: EARLY.test(job.title),
+    };
+    factsCache.set(job, f);
+  }
+  return f;
+}
+
+// Works out the facts for many jobs ahead of time, a few hundred at a time, so the server keeps
+// answering other requests meanwhile (used right after jobs are loaded or collected).
+export async function prepareFacts(jobs: Job[], extra?: (job: Job) => void): Promise<void> {
+  for (let i = 0; i < jobs.length; i++) {
+    jobFacts(jobs[i]);
+    extra?.(jobs[i]);
+    if (i % 250 === 249) await new Promise((r) => setImmediate(r));
+  }
+}
+
 export function evaluate(job: Job, criteria: Partial<Criteria> = {}): FilterResult {
   const { levels, countries: wanted, workTypes, postedWithinHours, roles, roleMode } = { ...DEFAULT_CRITERIA, ...criteria };
   const now = criteria.now ?? Date.now();
@@ -115,17 +163,15 @@ export function evaluate(job: Job, criteria: Partial<Criteria> = {}): FilterResu
     failed.push({ rule, reason });
   };
 
-  const minYears = minYearsRequired(job.description);
-  const { level, why } = jobLevel(job.title, minYears);
+  const { minYears, level, why, clearance, citizenship, noSponsorship, role, countries, workType, early } = jobFacts(job);
   if (!levels.includes(level)) {
     if (why.length === 0) reject("level", "entry level"); // you unticked Entry Level
     for (const w of why) reject("level", w);
   }
 
-  if (CLEARANCE.test(job.description)) reject("clearance", "requires security clearance");
-  if (CITIZENSHIP.test(job.description)) reject("clearance", "requires US citizenship");
-  if (NO_SPONSORSHIP.test(job.description)) reject("sponsorship", "states no visa sponsorship");
-  const role = roleOf(job.title);
+  if (clearance) reject("clearance", "requires security clearance");
+  if (citizenship) reject("clearance", "requires US citizenship");
+  if (noSponsorship) reject("sponsorship", "states no visa sponsorship");
   const listed = roles.includes(role);
   if (roleMode === "show" ? !listed : listed) {
     const defaultRoles = roleMode === "show" && roles.length === DEFAULT_ROLES.length && DEFAULT_ROLES.every((r) => roles.includes(r));
@@ -133,14 +179,11 @@ export function evaluate(job: Job, criteria: Partial<Criteria> = {}): FilterResu
     else reject("role", roleMode === "show" ? `${role} role` : `${role} role (hidden)`);
   }
 
-  const found = detectCountries(`${job.title} ${job.location}`);
-  const countries = found.length ? found : [NOT_LISTED];
   if (!countries.some((c) => wanted.includes(c))) {
     const onlyUs = wanted.every((c) => c === US || c === NOT_LISTED);
     reject("location", onlyUs ? "outside the US" : `in ${countries.join(", ")}`);
   }
 
-  const workType = workTypeOf(job);
   if (!workTypes.includes(workType)) reject("worktype", workType === "onsite" ? "on-site" : workType);
 
   if (postedWithinHours !== null) {
@@ -153,7 +196,7 @@ export function evaluate(job: Job, criteria: Partial<Criteria> = {}): FilterResu
 
   if (eligible) {
     if (level !== "entry") reasons.push(level === "mid" ? "mid level" : level === "experienced" ? "experienced level" : "internship");
-    if (EARLY.test(job.title)) reasons.push("early-career title");
+    if (early) reasons.push("early-career title");
     if (workType !== "onsite") reasons.push(workType);
   }
   return { eligible, reasons, minYears, level, countries, workType, role, failed };
