@@ -480,6 +480,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // Locally 127.0.0.1 = only this computer can connect. Hosted, HOST=0.0.0.0 so the host's proxy can reach it.
   const host = process.env.HOST ?? "127.0.0.1";
   app.listen(port, host, () => console.log(`API on http://${host === "0.0.0.0" ? "localhost" : host}:${port}`));
+  // Free hosting puts the server to sleep after 15 idle minutes (then the next visit waits ~50 s).
+  // Hosted, it visits its own public address every 10 minutes so it never counts as idle.
+  // RENDER_EXTERNAL_URL is set by Render; KEEP_AWAKE=0 turns this off.
+  const publicUrl = (process.env.PUBLIC_URL ?? process.env.RENDER_EXTERNAL_URL)?.replace(/\/+$/, "");
+  if (publicUrl && process.env.KEEP_AWAKE !== "0") {
+    setInterval(() => {
+      fetch(`${publicUrl}/health`, { signal: AbortSignal.timeout(30_000) }).catch(() => {});
+    }, 10 * 60 * 1000).unref();
+    console.log(`Keep-awake: visiting ${publicUrl}/health every 10 minutes`);
+  }
   // Shown in the hosting logs, so a wrong Google setting is easy to spot.
   const g = googleConfig();
   console.log(g ? `Google sign-in redirect URI: ${g.redirectUri}` : "Google sign-in: not set up (no GOOGLE_CLIENT_ID)");

@@ -38,7 +38,7 @@ export function Sidebar({ user, onSignOut, matchCount, page, onNavigate: navigat
       </button>
       <div className="nav" id="main-nav">
         <button type="button" className={page === "matches" ? "active" : ""} aria-current={page === "matches" ? "page" : undefined} onClick={() => onNavigate("matches")}>
-          Matches {matchCount !== null && <span>{matchCount}</span>}
+          Jobs {matchCount !== null && <span>{matchCount.toLocaleString()}</span>}
         </button>
         <button type="button" className={page === "applications" ? "active" : ""} aria-current={page === "applications" ? "page" : undefined} onClick={() => onNavigate("applications")}>
           Applications
