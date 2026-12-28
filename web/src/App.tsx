@@ -212,15 +212,7 @@ export default function App({ user, onSignOut }: AppProps) {
             <ResumesPage onActiveChanged={() => setData(null)} />
           </>
         ) : page === "applications" ? (
-          <>
-            <header className="header">
-              <div>
-                <h1>Applications</h1>
-                <p>Every job you're pursuing, from saved to offer.</p>
-              </div>
-            </header>
-            <ApplicationsBoard />
-          </>
+          <ApplicationsBoard />
         ) : openJobId && openMatch ? (
           <JobPage match={openMatch} onBack={() => openJob(null)} onApply={setApplyFor} message={applyMsg} />
         ) : openJobId && data ? (

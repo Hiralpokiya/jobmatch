@@ -85,6 +85,16 @@ export async function saveApplication(match: Match, status: Status = "saved", re
   return json(res);
 }
 
+// A job you found somewhere else (not on the Matches page).
+export async function addApplication(input: { company: string; title: string; url: string; status: Status; notes?: string }): Promise<Application> {
+  const res = await fetch("/api/applications", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...input, source: "manual" }),
+  });
+  return json(res);
+}
+
 export async function moveApplication(id: number, status: Status): Promise<Application> {
   const res = await fetch(`/api/applications/${id}`, {
     method: "PATCH",
