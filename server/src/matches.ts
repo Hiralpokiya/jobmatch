@@ -97,6 +97,7 @@ export interface MatchesResponse {
   page?: number;
   pageSize?: number;
   pendingScores?: number; // jobs whose match score is still being worked out in the background
+  collecting?: boolean;   // a collection is running in the background; check back for new jobs
 }
 
 // How the job list is ordered (done on the server so pages are consistent).

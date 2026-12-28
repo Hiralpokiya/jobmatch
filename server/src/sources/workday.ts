@@ -131,7 +131,7 @@ export function normalize(company: string, s: WorkdaySite, p: Posting, d: Detail
   };
 }
 
-export const fetchJobs: Fetcher = async (board, company, fetchFn = fetch, want) => {
+export const fetchJobs: Fetcher = async (board, company, fetchFn = fetch, want, known) => {
   const s = siteFromBoard(board);
   if (!s) throw new Error(`bad Workday board "${board}"`);
   const api = `https://${s.host}/wday/cxs/${s.tenant}/${s.site}`;
@@ -167,6 +167,8 @@ export const fetchJobs: Fetcher = async (board, company, fetchFn = fetch, want) 
   // 2. Details (description, exact date, all locations) for the chosen ones, a few at a time.
   const chosen = wanted.slice(0, MAX_DETAILS);
   return mapLimit(chosen, 2, async (p) => {
+    const before = known?.("workday", p.externalPath.split("/").filter(Boolean).pop() ?? p.externalPath);
+    if (before?.description) return before;
     try {
       const res = await politely(fetchFn, `${api}${p.externalPath}`, { headers: { Accept: "application/json" } });
       return normalize(company, s, p, res.ok ? ((await res.json()) as Detail) : null);

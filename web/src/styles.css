@@ -785,3 +785,13 @@ a.app-resume:hover { text-decoration: underline; }
 .reader-attachments { margin: 0; font-size: 13px; }
 .reader-frame { width: 100%; height: 70vh; min-height: 420px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
 @media (max-width: 600px) { .reader-frame { height: 75vh; } .reader-head { padding: 16px; } }
+
+/* "Collecting new jobs in the background…" under the Jobs header */
+.collecting-note {
+  margin: -6px 0 16px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #eef2ff;
+  color: #3346a8;
+  font-size: 14px;
+}

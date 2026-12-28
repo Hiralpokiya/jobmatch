@@ -51,3 +51,24 @@ describe("Greenhouse for auto-discovered companies", () => {
     expect(r.jobs.map((j) => j.title)).toEqual(["Software Engineer", "Frontend Engineer"]);
   });
 });
+
+describe("reusing the last collection", () => {
+  it("doesn't download a description it already has", async () => {
+    const { calls, fetchFn } = fakeGreenhouse();
+    const before = { source: "greenhouse" as const, externalId: "1", company: "Acme", title: "Old title", location: "Old", remote: false, url: "https://x/1", description: "Saved description", postedAt: null };
+    const known = (source: string, id: string) => (source === "greenhouse" && id === "1" ? before : undefined);
+    const r = await collect([{ name: "Acme", ats: "greenhouse", board: "acme", discovered: true }], fetchFn, want, known);
+    expect(calls.filter((c) => /\/jobs\/\d+$/.test(c))).toEqual(["https://boards-api.greenhouse.io/v1/boards/acme/jobs/4"]); // only the new one
+    const reused = r.jobs.find((j) => j.externalId === "1")!;
+    expect(reused.description).toBe("Saved description");
+    expect(reused.title).toBe("Software Engineer");        // title/location/date still from today's list
+    expect(reused.postedAt).toEqual(new Date(listed.jobs[0].first_published!));
+  });
+
+  it("your own companies always come fresh (one call each anyway)", async () => {
+    const { calls, fetchFn } = fakeGreenhouse();
+    const known = () => ({ source: "greenhouse" as const, externalId: "1", company: "Acme", title: "x", location: "", remote: false, url: "", description: "old", postedAt: null });
+    await collect([{ name: "Acme", ats: "greenhouse", board: "acme" }], fetchFn, want, known);
+    expect(calls).toEqual(["https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true"]);
+  });
+});

@@ -16,4 +16,7 @@ export interface Job {
 // `want` (optional): decide from title + date before details are downloaded. Sources that can list
 // jobs without descriptions (Greenhouse, Workday) use it to fetch descriptions only for the jobs kept.
 export type Want = (job: { title: string; postedAt: Date | null }) => boolean;
-export type Fetcher = (board: string, company: string, fetchFn?: typeof fetch, want?: Want) => Promise<Job[]>;
+// `known` (optional): jobs from the last collection. A job seen before reuses its description instead of
+// downloading it again, so only NEW jobs cost a request.
+export type Known = (source: Job["source"], externalId: string) => Job | undefined;
+export type Fetcher = (board: string, company: string, fetchFn?: typeof fetch, want?: Want, known?: Known) => Promise<Job[]>;

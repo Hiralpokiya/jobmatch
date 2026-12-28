@@ -102,8 +102,14 @@ function jobById(c: Collected): Map<string, Job> {
   return index.byId;
 }
 // Smaller copies of what's kept in memory: plain punctuation, capped length (see compactText).
-function compactJobs(jobs: Job[]) {
+function compactJobs(jobs: Job[], previous?: Map<string, Job>) {
   for (const j of jobs) {
+    // Reused from the last collection (already compact): keep its original key, or its score is lost.
+    const before = previous?.get(`${j.source}:${j.externalId}`);
+    if (before && before.description === j.description && originalKeys.has(before)) {
+      originalKeys.set(j, originalKeys.get(before)!);
+      continue;
+    }
     originalKeys.set(j, embedKey(jobText(j)));
     j.title = compactText(j.title, 300);
     j.description = compactText(j.description);
@@ -121,11 +127,13 @@ function collectNow(): Promise<Collected> {
       ? { appId: process.env.ADZUNA_APP_ID, appKey: process.env.ADZUNA_APP_KEY }
       : null;
     const searches: AdzunaSearch[] = keys ? JSON.parse(await readFile(new URL("../searches.json", import.meta.url), "utf8")) : [];
+    // Jobs from the last collection: descriptions we already have aren't downloaded again.
+    const previous = collected ? jobById(collected) : undefined;
     // 1. The SimplifyJobs new-grad / internship lists: their jobs, and the companies they point to.
     const lists = await gatherLists(companies);
     // 2. Every company board (ours + auto-discovered) and Adzuna, at the same time.
     const [boards, adzuna] = await Promise.all([
-      collect([...companies, ...lists.discovered], fetch, keepDiscovered),
+      collect([...companies, ...lists.discovered], fetch, keepDiscovered, (source, id) => previous?.get(`${source}:${id}`)),
       keys ? collectAdzuna(searches, keys) : Promise.resolve({ jobs: [], errors: [] }),
     ]);
     // 3. A list job that we also got from the company's own board is dropped: the board version has the full description.
@@ -135,7 +143,7 @@ function collectNow(): Promise<Collected> {
       return !(a?.jobId && onBoards.has(`${a.ats}:${a.jobId}`));
     });
     const jobs = [...boards.jobs, ...adzuna.jobs, ...fromLists];
-    compactJobs(jobs);
+    compactJobs(jobs, previous);
     const errors = summarizeErrors([...boards.errors, ...adzuna.errors, ...lists.errors]);
     console.log(`Lists: ${lists.jobs.length} open jobs (${fromLists.length} kept), ${lists.discovered.length} companies auto-discovered`);
     console.log(`Memory after collecting: ${memoryNote()}`);
@@ -226,9 +234,13 @@ async function prepare(jobs: Job[]) {
 
 export const liveLoader: Loader = async (options, fresh, resume) => {
   if (!collected) await warmUp();
-  if (fresh || !collected) {
-    // "Run collector", or nothing saved yet (first run ever): wait for the download.
+  if (!collected) {
+    // Nothing saved yet (first run ever): wait for the download.
     await collectNow();
+  } else if (fresh) {
+    // "Run collector": start it and answer right away with the current jobs. The page sees
+    // `collecting: true`, checks back, and shows the new jobs when the run is done.
+    if (!collecting) void collectNow().catch((err) => console.warn(`Collection failed: ${(err as Error).message}`));
   } else if (Date.now() - collected.at > REFRESH_AFTER && !collecting) {
     // Old but usable: answer now with what we have, and refresh in the background for next time.
     void collectNow().catch((err) => console.warn(`Background collection failed: ${(err as Error).message}`));
@@ -245,7 +257,7 @@ export const liveLoader: Loader = async (options, fresh, resume) => {
     base.searches = collected.searches;
     filtered.set(key, base);
   }
-  const result: MatchesResponse = { ...base, errors: [...base.errors] };
+  const result: MatchesResponse = { ...base, errors: [...base.errors], collecting: !!collecting };
 
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return result;

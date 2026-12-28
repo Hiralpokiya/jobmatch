@@ -43,7 +43,7 @@ const MAX_DETAILS = 40;
 // Without `want`: one call with every description (?content=true), as before.
 // With `want` (auto-discovered companies): the list without descriptions (small), then a description
 // for each wanted job, at most 40, 4 at a time. A big board's full download can be tens of MB.
-export const fetchJobs: Fetcher = async (board, company, fetchFn = fetch, want) => {
+export const fetchJobs: Fetcher = async (board, company, fetchFn = fetch, want, known) => {
   const base = `https://boards-api.greenhouse.io/v1/boards/${board}/jobs`;
   const res = await fetchFn(want ? base : `${base}?content=true`, { signal: AbortSignal.timeout(30_000) });
   if (!res.ok) throw new Error(`Greenhouse ${board}: HTTP ${res.status}`);
@@ -51,6 +51,8 @@ export const fetchJobs: Fetcher = async (board, company, fetchFn = fetch, want) 
   if (!want) return listed;
   const chosen = listed.filter(want).slice(0, MAX_DETAILS);
   return mapLimit(chosen, 4, async (job) => {
+    const before = known?.("greenhouse", job.externalId);
+    if (before?.description) return { ...before, title: job.title, location: job.location, postedAt: job.postedAt ?? before.postedAt };
     try {
       const one = await fetchFn(`${base}/${job.externalId}`, { signal: AbortSignal.timeout(20_000) });
       if (!one.ok) return job;

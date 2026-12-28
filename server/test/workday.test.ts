@@ -119,4 +119,20 @@ describe("Workday", () => {
       "Adzuna limit reached",
     ]);
   });
+
+  it("reuses descriptions from the last collection", async () => {
+    const details: string[] = [];
+    const fetchFn = (async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return new Response(JSON.stringify({ total: 2, jobPostings: [
+        { title: "Software Engineer", externalPath: "/job/x/SWE_1", postedOn: "Posted Today" },
+        { title: "Data Engineer", externalPath: "/job/x/DE_2", postedOn: "Posted Today" },
+      ] }));
+      details.push(url);
+      return new Response(JSON.stringify({ jobPostingInfo: { jobDescription: "<p>new</p>" } }));
+    }) as unknown as typeof fetch;
+    const before = { source: "workday" as const, externalId: "SWE_1", company: "Acme", title: "Software Engineer", location: "", remote: false, url: "u", description: "saved", postedAt: null };
+    const jobs = await fetchJobs("acme.wd1/Careers", "Acme", fetchFn, undefined, (src, id) => (src === "workday" && id === "SWE_1" ? before : undefined));
+    expect(details).toEqual(["https://acme.wd1.myworkdayjobs.com/wday/cxs/acme/Careers/job/x/DE_2"]);
+    expect(jobs.map((j) => j.description)).toEqual(["saved", "new"]);
+  });
 });

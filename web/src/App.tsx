@@ -183,6 +183,23 @@ export default function App({ user, onSignOut }: AppProps) {
     }
   }
 
+  // While the server collects in the background, check back every 15 s (quietly, no spinner) and
+  // swap in the new jobs once it's done.
+  const collectingNow = !!data?.collecting;
+  useEffect(() => {
+    if (!collectingNow || page !== "matches") return;
+    const timer = setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const next = await fetchMatches(false, filters, listPage, sort, PAGE_SIZE);
+        if (!next.collecting) setData(next);
+      } catch {
+        // try again next time
+      }
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [collectingNow, page, filters, listPage, sort]);
+
   // Loads matches when the Matches page is shown and we don't have them yet
   // (first visit, or after you switched resumes on the Resumes page).
   useEffect(() => {
@@ -241,10 +258,15 @@ export default function App({ user, onSignOut }: AppProps) {
             <h1>Jobs</h1>
             {data?.updatedAt && <p className="muted updated">Jobs updated {updatedLabel(data.updatedAt)}</p>}
           </div>
-          <button type="button" className="btn btn-primary" onClick={runCollector} disabled={loading}>
-            {loading ? "Collecting…" : "Run collector"}
+          <button type="button" className="btn btn-primary" onClick={runCollector} disabled={loading || collectingNow}>
+            {loading || collectingNow ? "Collecting…" : "Run collector"}
           </button>
         </header>
+        {collectingNow && (
+          <div className="collecting-note" role="status">
+            Collecting new jobs in the background. This can take a few minutes. You can keep using the page; it updates by itself when it's done.
+          </div>
+        )}
 
         {error && <div className="error">Couldn't load matches: {error}. Is the server running on port 4000?</div>}
         {!data && loading && <div className="state">Collecting jobs from company job boards… this takes a few seconds.</div>}
