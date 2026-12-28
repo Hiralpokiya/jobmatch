@@ -17,12 +17,29 @@ export interface GoogleProfile {
   name: string;
 }
 
+const CALLBACK = "/api/auth/google/callback";
+
+// The address Google sends people back to. Google only accepts https:// (except localhost), and it must
+// match a redirect URI in Google Cloud exactly. In order:
+//   1. GOOGLE_REDIRECT_URI, cleaned up (spaces / trailing slash removed, http:// -> https:// unless localhost)
+//   2. the app's public address: PUBLIC_URL, or RENDER_EXTERNAL_URL (Render sets it automatically)
+//   3. the local app: http://localhost:5173
+export function redirectUriFrom(env: NodeJS.ProcessEnv): string {
+  const explicit = env.GOOGLE_REDIRECT_URI?.trim().replace(/\/+$/, "");
+  if (explicit) {
+    const local = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(explicit);
+    return local ? explicit : explicit.replace(/^http:\/\//, "https://");
+  }
+  const base = (env.PUBLIC_URL ?? env.RENDER_EXTERNAL_URL)?.trim().replace(/\/+$/, "");
+  return base ? `${base}${CALLBACK}` : `http://localhost:5173${CALLBACK}`;
+}
+
 export function googleConfig(env = process.env): GoogleConfig | null {
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return null;
   return {
-    clientId: env.GOOGLE_CLIENT_ID,
-    clientSecret: env.GOOGLE_CLIENT_SECRET,
-    redirectUri: env.GOOGLE_REDIRECT_URI ?? "http://localhost:5173/api/auth/google/callback",
+    clientId: env.GOOGLE_CLIENT_ID.trim(),
+    clientSecret: env.GOOGLE_CLIENT_SECRET.trim(),
+    redirectUri: redirectUriFrom(env),
   };
 }
 

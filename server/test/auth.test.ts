@@ -7,6 +7,7 @@ import {
 import type { Application, ApplicationsStore } from "../src/applications.js";
 import { memoryAiUsage, memoryResumes } from "./helpers.js";
 import { authRouter } from "../src/authRoutes.js";
+import { redirectUriFrom } from "../src/google.js";
 import express from "express";
 
 // In-memory users + sessions with the same rules as the Postgres tables.
@@ -297,5 +298,20 @@ describe("private test deployment (ALLOWED_EMAILS)", () => {
     expect((await call("POST", "/api/auth/signup", { name: "X", email: "stranger@example.com", password: "password-123" })).status).toBe(403);
     expect((await call("POST", "/api/auth/signup", ADA)).status).toBe(201);
     expect((await call("POST", "/api/auth/login", { email: "stranger@example.com", password: "password-123" })).body.error).toMatch(/private/);
+  });
+});
+
+describe("Google redirect URI", () => {
+  const CB = "/api/auth/google/callback";
+  it("uses the hosted address automatically, always https", () => {
+    expect(redirectUriFrom({ RENDER_EXTERNAL_URL: "https://jobmatch-uw55.onrender.com" })).toBe(`https://jobmatch-uw55.onrender.com${CB}`);
+    expect(redirectUriFrom({ PUBLIC_URL: "https://app.example.com/" })).toBe(`https://app.example.com${CB}`);
+  });
+  it("fixes common mistakes in GOOGLE_REDIRECT_URI", () => {
+    expect(redirectUriFrom({ GOOGLE_REDIRECT_URI: ` http://jobmatch-uw55.onrender.com${CB}/ ` })).toBe(`https://jobmatch-uw55.onrender.com${CB}`);
+    expect(redirectUriFrom({ GOOGLE_REDIRECT_URI: `http://localhost:5173${CB}` })).toBe(`http://localhost:5173${CB}`);
+  });
+  it("defaults to the local app", () => {
+    expect(redirectUriFrom({})).toBe(`http://localhost:5173${CB}`);
   });
 });

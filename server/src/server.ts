@@ -395,4 +395,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // Locally 127.0.0.1 = only this computer can connect. Hosted, HOST=0.0.0.0 so the host's proxy can reach it.
   const host = process.env.HOST ?? "127.0.0.1";
   app.listen(port, host, () => console.log(`API on http://${host === "0.0.0.0" ? "localhost" : host}:${port}`));
+  // Shown in the hosting logs, so a wrong Google setting is easy to spot.
+  const g = googleConfig();
+  console.log(g ? `Google sign-in redirect URI: ${g.redirectUri}` : "Google sign-in: not set up (no GOOGLE_CLIENT_ID)");
 }
