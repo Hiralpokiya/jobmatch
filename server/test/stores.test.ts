@@ -27,7 +27,7 @@ describe("embedding cache", () => {
     const store = memoryCache();
     const ai = fakeOpenAI();
     const embed = openAIEmbed("key", ai.fn, store);
-    const first = await embed(["job one text", "job two text!", "job one text"]);
+    const first = (await embed(["job one text", "job two text!", "job one text"])).map((v) => Array.from(v));
     expect(first).toEqual([[12, 1], [13, 1], [12, 1]]);
     expect(ai.sent).toEqual(["job one text", "job two text!"]);          // duplicates sent once
     expect(store.data.has(textHash("job one text"))).toBe(true);         // saved to the database
@@ -40,14 +40,14 @@ describe("embedding cache", () => {
     const store = memoryCache();
     store.data.set(textHash("saved before restart"), [9, 9]);
     const ai = fakeOpenAI();
-    expect(await openAIEmbed("key", ai.fn, store)(["saved before restart"])).toEqual([[9, 9]]);
+    expect((await openAIEmbed("key", ai.fn, store)(["saved before restart"])).map((v) => Array.from(v))).toEqual([[9, 9]]);
     expect(ai.sent).toEqual([]);
   });
 
   it("still works when the database is down", async () => {
     const broken: EmbedCache = { get: async () => { throw new Error("db down"); }, put: async () => { throw new Error("db down"); } };
     const ai = fakeOpenAI();
-    expect(await openAIEmbed("key", ai.fn, broken)(["db is down text"])).toEqual([[15, 1]]);
+    expect((await openAIEmbed("key", ai.fn, broken)(["db is down text"])).map((v) => Array.from(v))).toEqual([[15, 1]]);
   });
 });
 

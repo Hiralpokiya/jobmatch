@@ -1,5 +1,5 @@
-// The filter row: date posted, country, level and work type dropdowns, then on/off pills.
-// "No 'no sponsorship'" is locked on: those jobs would reject you on visa grounds.
+// The filter row: date posted, country, level, work type, sponsorship and roles.
+// Every filter has an "Any" choice (its rule is switched off); the list starts with all of them on Any.
 import { DEFAULT_FILTERS, LEVELS, WORK_TYPES, type FilterOptions, type Level, type Rule, type WorkType } from "../types";
 import { Dropdown, type Choice } from "./Dropdown";
 
@@ -24,7 +24,7 @@ const WORK_LABELS: Record<WorkType, string> = { remote: "Remote", hybrid: "Hybri
 // "Needs sponsorship" keeps two rules on: no "we don't sponsor" jobs, and no citizenship/clearance jobs.
 const SPONSOR_RULES: Rule[] = ["sponsorship", "clearance"];
 const SPONSORSHIP: Choice<"needs" | "none">[] = [
-  { value: "none", label: "No sponsorship needed", hint: "Every job, sponsor or not." },
+  { value: "none", label: "Any", hint: "Every job, sponsor or not." },
   { value: "needs", label: "Needs sponsorship", hint: "Hide jobs that can't sponsor a visa or need citizenship or a clearance." },
 ];
 
@@ -43,12 +43,34 @@ function listSummary(values: string[], labelOf: (v: string) => string, noun: str
   return `${values.length} ${noun}`;
 }
 
+const ANY = "__any";
+
 export function Filters({ filters, countryCounts, roleCounts, onChange, disabled }: Props) {
   const set = (patch: Partial<FilterOptions>) => onChange({ ...filters, ...patch });
+  const isAny = (rule: Rule) => filters.off.includes(rule);
 
-  const roleChoices: Choice<string>[] = roleCounts.map((r) => ({ value: r.name, label: r.name, count: r.count }));
-  const roleSummary =
-    filters.roleMode === "hide"
+  // A dropdown with an "Any" choice on top. Picking Any switches the rule off; picking a value while
+  // on Any switches it back on with just that value.
+  function anyAware<K extends "countries" | "levels" | "workTypes" | "roles">(rule: Rule, key: K) {
+    const current = filters[key] as string[];
+    return {
+      value: isAny(rule) ? [ANY] : current,
+      onChange: (next: string[]) => {
+        const picked = next.filter((v) => v !== ANY);
+        if (!isAny(rule) && next.includes(ANY)) return set({ off: [...new Set([...filters.off, rule])] });
+        if (isAny(rule)) {
+          if (picked.length) set({ off: filters.off.filter((r) => r !== rule), [key]: picked } as Partial<FilterOptions>);
+          return;
+        }
+        set({ [key]: picked.length ? picked : current } as Partial<FilterOptions>);
+      },
+    };
+  }
+
+  const roleChoices: Choice<string>[] = [{ value: ANY, label: "All roles" }, ...roleCounts.map((r) => ({ value: r.name, label: r.name, count: r.count }))];
+  const roleSummary = isAny("role")
+    ? "All roles"
+    : filters.roleMode === "hide"
       ? `Hiding ${filters.roles.length === 1 ? filters.roles[0] : `${filters.roles.length} roles`}`
       : listSummary(filters.roles, (v) => v, "roles");
   const roleModeSwitch = (
@@ -72,9 +94,9 @@ export function Filters({ filters, countryCounts, roleCounts, onChange, disabled
   // Countries: US first, "Not listed" last, others by number of jobs. Keep picked ones even if no jobs today.
   const known = new Map(countryCounts.map((c) => [c.name, c.count]));
   for (const c of filters.countries) if (!known.has(c)) known.set(c, 0);
-  const countryChoices: Choice<string>[] = [...known]
+  const countryChoices: Choice<string>[] = [{ value: ANY, label: "Any country" }, ...[...known]
     .sort(([a, x], [b, y]) => (a === "United States" ? -1 : b === "United States" ? 1 : a === "Not listed" ? 1 : b === "Not listed" ? -1 : y - x))
-    .map(([name, count]) => ({ value: name, label: name === "Not listed" ? "Not listed (often remote)" : name, count }));
+    .map(([name, count]) => ({ value: name, label: name === "Not listed" ? "Not listed (often remote)" : name, count }))];
 
   const needsSponsorship = SPONSOR_RULES.every((r) => !filters.off.includes(r));
   const setSponsorship = (needs: boolean) =>
@@ -98,35 +120,32 @@ export function Filters({ filters, countryCounts, roleCounts, onChange, disabled
         />
         <Dropdown
           label="Country"
-          summary={listSummary(filters.countries.filter((c) => c !== "Not listed").length ? filters.countries.filter((c) => c !== "Not listed") : filters.countries, (v) => v, "countries")}
+          summary={isAny("location") ? "Any country" : listSummary(filters.countries.filter((c) => c !== "Not listed").length ? filters.countries.filter((c) => c !== "Not listed") : filters.countries, (v) => v, "countries")}
           choices={countryChoices}
-          value={filters.countries}
-          onChange={(countries) => set({ countries })}
+          {...anyAware("location", "countries")}
           searchable
           disabled={disabled}
           footer='"Not listed" covers postings that only say "Remote".'
         />
         <Dropdown
           label="Experience level"
-          summary={listSummary(filters.levels, (v) => LEVEL_CHOICES[v as Level].label, "levels")}
-          choices={LEVELS.map((l) => LEVEL_CHOICES[l])}
-          value={filters.levels}
-          onChange={(levels) => set({ levels })}
+          summary={isAny("level") ? "Any level" : listSummary(filters.levels, (v) => LEVEL_CHOICES[v as Level].label, "levels")}
+          choices={[{ value: ANY, label: "Any level" }, ...LEVELS.map((l) => LEVEL_CHOICES[l])]}
+          {...anyAware("level", "levels")}
           disabled={disabled}
           footer="Hover a level to see what counts."
         />
         <Dropdown
           label="Work type"
-          summary={filters.workTypes.length === 3 ? "Remote, hybrid or on-site" : filters.workTypes.map((w) => WORK_LABELS[w]).join(" or ")}
-          choices={WORK_TYPES.map((w) => ({ value: w, label: WORK_LABELS[w] }))}
-          value={filters.workTypes}
-          onChange={(workTypes) => set({ workTypes })}
+          summary={isAny("worktype") || filters.workTypes.length === 3 ? "Any work type" : filters.workTypes.map((w) => WORK_LABELS[w]).join(" or ")}
+          choices={[{ value: ANY, label: "Any work type" }, ...WORK_TYPES.map((w) => ({ value: w, label: WORK_LABELS[w] }))]}
+          {...anyAware("worktype", "workTypes")}
           disabled={disabled}
         />
 
         <Dropdown
           label="Sponsorship"
-          summary={needsSponsorship ? "Needs sponsorship" : "No sponsorship needed"}
+          summary={needsSponsorship ? "Needs sponsorship" : "Sponsorship: any"}
           choices={SPONSORSHIP}
           value={[needsSponsorship ? "needs" : "none"]}
           multiple={false}
@@ -139,19 +158,18 @@ export function Filters({ filters, countryCounts, roleCounts, onChange, disabled
           label="Roles"
           summary={roleSummary}
           choices={roleChoices}
-          value={filters.roles}
-          onChange={(roles) => set({ roles })}
+          {...anyAware("role", "roles")}
           searchable
           searchPlaceholder="Search role"
           header={roleModeSwitch}
           disabled={disabled}
-          footer={filters.roleMode === "show" ? "Only jobs in the picked roles are shown." : "Jobs in the picked roles are hidden."}
+          footer={isAny("role") ? "Every role is shown." : filters.roleMode === "show" ? "Only jobs in the picked roles are shown." : "Jobs in the picked roles are hidden."}
         />
 
 
         {changed && (
           <button type="button" className="chip-reset" onClick={() => onChange(DEFAULT_FILTERS)} disabled={disabled}>
-            Reset filters
+            Clear filters
           </button>
         )}
       </div>

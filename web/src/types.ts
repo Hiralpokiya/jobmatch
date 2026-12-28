@@ -34,7 +34,13 @@ export interface MatchesResponse {
   filters: FilterOptions;
   countryCounts: { name: string; count: number }[]; // every country in today's jobs
   roleCounts: { name: string; count: number }[];    // jobs per role category
+  total?: number;          // jobs matching the filters (matches is one page of them)
+  page?: number;
+  pageSize?: number;
+  pendingScores?: number;  // jobs still being scored in the background
 }
+
+export type Sort = "fit" | "strongNew" | "newest";
 
 // Result of POST /api/score for one pasted job.
 export interface ScoreResult {
@@ -132,6 +138,11 @@ export interface FilterOptions {
   roleMode: "show" | "hide";        // show only these roles, or hide them
   off: Rule[];                      // rules switched off (clearance + sponsorship = "No sponsorship needed")
 }
+// Filters a dropdown can set to "Any" (the rule is switched off).
+export const ANY_RULES: Rule[] = ["level", "location", "worktype", "role", "clearance", "sponsorship"];
+
+// The list opens with every job: all filters on "Any". The values underneath are what a filter
+// starts from when you switch it back on.
 export const DEFAULT_FILTERS: FilterOptions = {
   levels: ["entry"],
   countries: ["United States", "Not listed"],
@@ -139,7 +150,7 @@ export const DEFAULT_FILTERS: FilterOptions = {
   postedWithinHours: null,
   roles: ["Software Engineering", "Data Engineering & Analytics", "Data Science & ML"],
   roleMode: "show",
-  off: [],
+  off: [...ANY_RULES],
 };
 
 // Resume match + tailoring

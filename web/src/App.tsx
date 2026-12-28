@@ -2,13 +2,12 @@
 // The open job lives in the URL (/jobs/<id>), so the browser's Back button works.
 import { useEffect, useState } from "react";
 import { fetchMatches, saveApplication } from "./api";
-import { DEFAULT_FILTERS, type FilterOptions, type FunnelView, type Match, type MatchesResponse } from "./types";
+import { DEFAULT_FILTERS, type FilterOptions, type Match, type MatchesResponse, type Sort } from "./types";
 import { Sidebar, type Page } from "./components/Sidebar";
 import { ApplicationsBoard } from "./components/ApplicationsBoard";
 import { ApplyCheck } from "./components/ApplyCheck";
 import { ResumesPage } from "./components/ResumesPage";
-import { AllJobs } from "./components/AllJobs";
-import { FunnelCards } from "./components/FunnelCards";
+import { Pagination } from "./components/Pagination";
 import { Filters } from "./components/Filters";
 import { MatchTools } from "./components/MatchTools";
 import { JobCard } from "./components/JobCard";
@@ -24,46 +23,7 @@ const jobIdFromUrl = () => {
   return m ? decodeURIComponent(m[1]) : null;
 };
 
-// How the job list is ordered.
-//   fit         = best fit first (the order the server sends)
-//   strongNew   = Strong matches first, then Good, then Possible; newest first inside each group
-//   newest      = newest first, whatever the match
-// Jobs without a date go last; ties keep their best-fit order (sort is stable).
-type Sort = "fit" | "strongNew" | "newest";
-const FIT_RANK = { strong: 0, good: 1, possible: 2 } as const;
-
-function sortJobs(matches: Match[], sort: Sort): Match[] {
-  if (sort === "fit") return matches;
-  const time = (m: Match) => (m.postedAt ? new Date(m.postedAt).getTime() : -Infinity);
-  const rank = (m: Match) => (m.fit ? FIT_RANK[m.fit] : 3);
-  return [...matches].sort((a, b) => (sort === "strongNew" ? rank(a) - rank(b) : 0) || time(b) - time(a));
-}
-
-// Shows at most 3 jobs per company; the rest fold into a "+N more from X" row after that company's 3rd job.
-const PER_COMPANY = 3;
-type ListItem = { kind: "job"; match: Match } | { kind: "more"; company: string; hidden: number };
-
-function capPerCompany(matches: Match[], expanded: Set<string>): ListItem[] {
-  const shown = new Map<string, number>();
-  const hidden = new Map<string, number>();
-  const items: ListItem[] = [];
-  for (const m of matches) {
-    const n = shown.get(m.company) ?? 0;
-    if (n < PER_COMPANY || expanded.has(m.company)) {
-      items.push({ kind: "job", match: m });
-      shown.set(m.company, n + 1);
-    } else {
-      hidden.set(m.company, (hidden.get(m.company) ?? 0) + 1);
-    }
-  }
-  // put each "more" row right after that company's last visible job
-  for (const [company, count] of hidden) {
-    let at = -1;
-    items.forEach((it, i) => { if (it.kind === "job" && it.match.company === company) at = i; });
-    items.splice(at + 1, 0, { kind: "more", company, hidden: count });
-  }
-  return items;
-}
+const PAGE_SIZE = 10; // jobs per page
 
 interface AppProps {
   user: AuthUser;
@@ -80,10 +40,9 @@ export default function App({ user, onSignOut }: AppProps) {
   // Pages with their own address, so a refresh (or Google sending you back to /inbox) opens the right one.
   const PATHS: Partial<Record<Page, string>> = { profile: "/profile", inbox: "/inbox" };
   const [page, setPage] = useState<Page>(() => (Object.entries(PATHS).find(([, path]) => path === window.location.pathname)?.[0] as Page) ?? "matches");
-  const [view, setView] = useState<FunnelView>("shortlist"); // which funnel card's jobs to show
-  const [filters, setFilters] = useState<FilterOptions>(DEFAULT_FILTERS); // level dropdown + pills
+  const [filters, setFilters] = useState<FilterOptions>(DEFAULT_FILTERS); // starts with every filter on "Any"
   const [sort, setSort] = useState<Sort>("strongNew");
-  const [expanded, setExpanded] = useState<Set<string>>(new Set()); // companies showing all their jobs
+  const [listPage, setListPage] = useState(1); // which page of 10 jobs
 
   // Apply flow: "opened" = you clicked Apply and went to the posting; "asking" = the pop-up is showing.
   const [applyJob, setApplyJob] = useState<{ match: Match; step: "opened" | "asking" } | null>(null);
@@ -119,7 +78,8 @@ export default function App({ user, onSignOut }: AppProps) {
       setLoading(true);
       await new Promise((r) => setTimeout(r, 900));
     }
-    await load(true);
+    setListPage(1);
+    await load(true, filters, 1);
   }
 
   async function saveJob(match: Match) {
@@ -145,9 +105,23 @@ export default function App({ user, onSignOut }: AppProps) {
   }, [applyJob?.step]);
 
   // Changing a pill: remember it and reload with the new rules (jobs aren't downloaded again).
+  // Changing a filter or the order starts again at page 1.
   function changeFilters(next: FilterOptions) {
     setFilters(next);
-    load(false, next);
+    setListPage(1);
+    load(false, next, 1);
+  }
+
+  function changeSort(next: Sort) {
+    setSort(next);
+    setListPage(1);
+    load(false, filters, 1, next);
+  }
+
+  function goToPage(p: number) {
+    setListPage(p);
+    load(false, filters, p);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function answerApplied(applied: boolean) {
@@ -162,11 +136,11 @@ export default function App({ user, onSignOut }: AppProps) {
     }
   }
 
-  async function load(refresh = false, f: FilterOptions = filters) {
+  async function load(refresh = false, f: FilterOptions = filters, p: number = listPage, s: Sort = sort) {
     setLoading(true);
     setError(null);
     try {
-      const result = await fetchMatches(refresh, f);
+      const result = await fetchMatches(refresh, f, p, s, PAGE_SIZE);
       setData(result);
     } catch (err) {
       setError((err as Error).message);
@@ -185,7 +159,7 @@ export default function App({ user, onSignOut }: AppProps) {
 
   return (
     <div className="layout">
-      <Sidebar user={user} onSignOut={import.meta.env.VITE_DEMO === "true" ? undefined : onSignOut} matchCount={data ? data.funnel.eligible : null} page={page} onNavigate={(p) => { setPage(p); setOpenJobId(null); window.history.pushState(null, "", PATHS[p] ?? "/"); }} />
+      <Sidebar user={user} onSignOut={import.meta.env.VITE_DEMO === "true" ? undefined : onSignOut} matchCount={data ? (data.total ?? data.funnel.eligible) : null} page={page} onNavigate={(p) => { setPage(p); setOpenJobId(null); window.history.pushState(null, "", PATHS[p] ?? "/"); }} />
       <main className="main">
         {import.meta.env.VITE_DEMO === "true" && (
           <div className="demo-banner" role="note">
@@ -228,8 +202,7 @@ export default function App({ user, onSignOut }: AppProps) {
         <>
         <header className="header">
           <div>
-            <h1>Today's matches</h1>
-            
+            <h1>Jobs</h1>
             {data?.updatedAt && <p className="muted updated">Jobs updated {updatedLabel(data.updatedAt)}</p>}
           </div>
           <button type="button" className="btn btn-primary" onClick={runCollector} disabled={loading}>
@@ -242,48 +215,29 @@ export default function App({ user, onSignOut }: AppProps) {
 
         {data && (
           <>
-            <FunnelCards funnel={data.funnel} companies={data.companies} searches={data.searches} view={view} onView={setView} />
             <Filters filters={filters} countryCounts={data.countryCounts ?? []} roleCounts={data.roleCounts ?? []} onChange={changeFilters} disabled={loading} />
-            {view === "shortlist" ? (
-              <>
-                <MatchTools onManageResumes={() => setPage("resumes")} />
-                {applyMsg && <div className="result ok" role="status">{applyMsg}</div>}
-                <div className="list-bar">
-                  <p className="muted list-count">{data.matches.length.toLocaleString()} jobs</p>
-                  <div className="segmented" role="radiogroup" aria-label="Sort jobs">
-                    {([["strongNew", "Strong & newest"], ["fit", "Best fit"], ["newest", "Newest"]] as const).map(([key, label]) => (
-                      <button key={key} type="button" role="radio" aria-checked={sort === key} className={sort === key ? "on" : ""} onClick={() => setSort(key)}>
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="job-list">
-                  {capPerCompany(sortJobs(data.matches, sort), expanded).map((item) =>
-                    item.kind === "job" ? (
-                      <JobCard key={item.match.id} match={item.match} onOpen={openJob} onApply={setApplyFor} onSave={saveJob} />
-                    ) : (
-                      <button
-                        key={`more-${item.company}`}
-                        type="button"
-                        className="more-row"
-                        onClick={() => setExpanded((e) => new Set(e).add(item.company))}
-                      >
-                        + {item.hidden} more {item.hidden === 1 ? "job" : "jobs"} from {item.company}
-                      </button>
-                    ),
-                  )}
-                  {expanded.size > 0 && (
-                    <button type="button" className="chip-reset more-reset" onClick={() => setExpanded(new Set())}>
-                      Show 3 per company again
-                    </button>
-                  )}
-                  {data.matches.length === 0 && <div className="state">No jobs match these filters. Try another level or country.</div>}
-                </div>
-              </>
-            ) : (
-              <AllJobs stage={view} filters={filters} />
-            )}
+            <MatchTools onManageResumes={() => setPage("resumes")} />
+            {applyMsg && <div className="result ok" role="status">{applyMsg}</div>}
+            <div className="list-bar">
+              <p className="muted list-count">
+                {(data.total ?? data.matches.length).toLocaleString()} {(data.total ?? data.matches.length) === 1 ? "job" : "jobs"}
+                {data.pendingScores ? <span className="scoring-note"> · scoring {data.pendingScores.toLocaleString()} more in the background</span> : null}
+              </p>
+              <div className="segmented" role="radiogroup" aria-label="Sort jobs">
+                {([["strongNew", "Strong & newest"], ["fit", "Best fit"], ["newest", "Newest"]] as const).map(([key, label]) => (
+                  <button key={key} type="button" role="radio" aria-checked={sort === key} className={sort === key ? "on" : ""} onClick={() => changeSort(key)} disabled={loading}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className={`job-list${loading ? " is-loading" : ""}`}>
+              {data.matches.map((m) => (
+                <JobCard key={m.id} match={m} onOpen={openJob} onApply={setApplyFor} onSave={saveJob} />
+              ))}
+              {data.matches.length === 0 && <div className="state">No jobs match these filters. Try clearing one.</div>}
+            </div>
+            <Pagination page={data.page ?? 1} pageSize={data.pageSize ?? PAGE_SIZE} total={data.total ?? data.matches.length} onPage={goToPage} disabled={loading} />
             {data.errors.length > 0 && (
               <p className="muted" style={{ fontSize: 12, margin: 0 }}>Skipped: {data.errors.join("; ")}</p>
             )}

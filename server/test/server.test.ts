@@ -92,3 +92,23 @@ describe("GET /api/jobs-by-url", () => {
     expect(unknown.body).toEqual({ found: false, board: "other" });
   });
 });
+
+describe("GET /api/matches pages", () => {
+  // "Entry" titles, so the default filters keep all 25
+  const many = Array.from({ length: 25 }, (_, i) => job(`Junior Software Engineer ${String.fromCharCode(65 + i)}`));
+  const app = () => createApp({ ...testDeps(), load: (async (o) => buildMatches(many, 1, [], o)) as Loader });
+
+  it("returns one page of 10 with the total", async () => {
+    const p1 = (await get(app(), "/api/matches?pageSize=10&page=1")).body;
+    expect(p1).toMatchObject({ total: 25, page: 1, pageSize: 10 });
+    expect(p1.matches).toHaveLength(10);
+    const p3 = (await get(app(), "/api/matches?pageSize=10&page=3")).body;
+    expect(p3.matches).toHaveLength(5);
+    expect(new Set([...p1.matches, ...p3.matches].map((m: { id: string }) => m.id)).size).toBe(15); // no overlap
+  });
+
+  it("clamps silly page numbers", async () => {
+    expect((await get(app(), "/api/matches?pageSize=10&page=99")).body.page).toBe(3);
+    expect((await get(app(), "/api/matches?pageSize=10&page=-4")).body.page).toBe(1);
+  });
+});

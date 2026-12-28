@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMatches, parseFilterOptions, DEFAULT_OPTIONS, type FilterOptions } from "../src/matches.js";
+import { buildMatches, parseFilterOptions, sortMatches, DEFAULT_OPTIONS, type FilterOptions, type Match } from "../src/matches.js";
 
 const opts = (o: Partial<FilterOptions>): FilterOptions => ({ ...DEFAULT_OPTIONS, ...o });
 import type { Job } from "../src/models.js";
@@ -143,8 +143,30 @@ describe("parseFilterOptions", () => {
       posted: "168", off: "role,sponsorship,nonsense,level", roles: "Sales & BD,Wizardry", roleMode: "hide",
     })).toEqual({
       levels: ["entry", "mid"], countries: ["Canada", "United States"], workTypes: ["remote"],
-      postedWithinHours: 168, roles: ["Sales & BD"], roleMode: "hide", off: ["sponsorship"],
+      postedWithinHours: 168, roles: ["Sales & BD"], roleMode: "hide", off: ["level", "role", "sponsorship"], // any filter can be switched off ("Any")
     });
     expect(parseFilterOptions({ posted: "5" })).toEqual(DEFAULT_OPTIONS);
+  });
+});
+
+describe("Any filters and server-side sorting", () => {
+  it("shows every job when every filter is set to Any", () => {
+    const jobs = [
+      job("1", "Senior Staff Engineer", "Berlin, Germany"),
+      job("2", "Account Executive", "London, UK"),
+      job("3", "Software Engineer I", "Austin, TX"),
+    ];
+    const all = buildMatches(jobs, 3, [], { ...DEFAULT_OPTIONS, off: ["level", "location", "worktype", "role", "clearance", "sponsorship"] });
+    expect(all.matches).toHaveLength(3);
+    expect(buildMatches(jobs, 3, [], DEFAULT_OPTIONS).matches.length).toBeLessThan(3);
+  });
+
+  it("sorts Strong & newest across the whole list", () => {
+    const m = (id: string, fit: "strong" | "good" | "possible" | undefined, day: number | null) =>
+      ({ id, fit, postedAt: day === null ? null : `2026-12-${String(day).padStart(2, "0")}T00:00:00Z` }) as unknown as Match;
+    const list = [m("a", "good", 27), m("b", "strong", 20), m("c", "strong", 26), m("d", undefined, 28), m("e", "strong", null)];
+    expect(sortMatches(list, "strongNew").map((x) => x.id)).toEqual(["c", "b", "e", "a", "d"]);
+    expect(sortMatches(list, "newest").map((x) => x.id)).toEqual(["d", "a", "c", "b", "e"]);
+    expect(sortMatches(list, "fit")).toBe(list);
   });
 });

@@ -1,4 +1,4 @@
-import type { Application, ConfirmedSkill, Connection, JobFull, Profile, FilterOptions, JobsPage, KeywordReport, TailorResult, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status, InboxResponse, SyncResult } from "./types";
+import type { Application, ConfirmedSkill, Connection, JobFull, Profile, FilterOptions, JobsPage, KeywordReport, TailorResult, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status, InboxResponse, SyncResult, Sort } from "./types";
 
 // Calls our Express API. "/api/..." is forwarded to port 4000 by Vite (see vite.config.ts).
 // Your filter choices as URL params: ?levels=entry,mid&countries=United States&posted=168 ...
@@ -14,9 +14,13 @@ export function filterParams(f: FilterOptions): Record<string, string> {
   };
 }
 
-export async function fetchMatches(refresh = false, filters?: FilterOptions): Promise<MatchesResponse> {
+// One page of jobs (10 by default), filtered and sorted on the server.
+export async function fetchMatches(refresh = false, filters?: FilterOptions, page = 1, sort: Sort = "strongNew", pageSize = 10): Promise<MatchesResponse> {
   const params = new URLSearchParams(filters ? filterParams(filters) : {});
   if (refresh) params.set("refresh", "1");
+  params.set("page", String(page));
+  params.set("pageSize", String(pageSize));
+  params.set("sort", sort);
   const res = await fetch(`/api/matches?${params}`);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));

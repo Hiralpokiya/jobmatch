@@ -131,10 +131,11 @@ function parseFilters(q: URLSearchParams): FilterOptions {
 
 function filtered(f: FilterOptions): Match[] {
   const cutoff = f.postedWithinHours ? Date.now() - f.postedWithinHours * 3_600_000 : null;
+  const any = (rule: FilterOptions["off"][number]) => f.off.includes(rule); // filter set to "Any"
   return matches.filter((m) =>
-    f.levels.includes(m.level) &&
-    f.workTypes.includes(m.workType) &&
-    (f.roleMode === "show" ? f.roles.includes(m.role) : !f.roles.includes(m.role)) &&
+    (any("level") || f.levels.includes(m.level)) &&
+    (any("worktype") || f.workTypes.includes(m.workType)) &&
+    (any("role") || (f.roleMode === "show" ? f.roles.includes(m.role) : !f.roles.includes(m.role))) &&
     (!cutoff || (m.postedAt && new Date(m.postedAt).getTime() >= cutoff)),
   );
 }
@@ -191,8 +192,16 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
     if (q.get("refresh") === "1") await fetchLive(true);                   // Run collector: wait for live jobs
     else if (liveLoad) await Promise.race([liveLoad, wait(3500)]);      // first visit: live if it's quick, else snapshot
     const f = parseFilters(q);
-    const list = filtered(f);
-    return ok({ ...data.matches, filters: f, matches: list, funnel: { ...data.matches.funnel, eligible: list.length } });
+    // Same as the real server: sort, then one page (?page=&pageSize=&sort=).
+    const rank = { strong: 0, good: 1, possible: 2 } as const;
+    const time = (m: Match) => (m.postedAt ? new Date(m.postedAt).getTime() : -Infinity);
+    const sort = q.get("sort");
+    const all = filtered(f);
+    const list = sort === "fit" ? all : [...all].sort((a, b) => (sort === "newest" ? 0 : (a.fit ? rank[a.fit] : 3) - (b.fit ? rank[b.fit] : 3)) || time(b) - time(a));
+    const size = Math.min(100, Math.max(1, Number(q.get("pageSize")) || list.length || 1));
+    const pages = Math.max(1, Math.ceil(list.length / size));
+    const page = Math.min(pages, Math.max(1, Number(q.get("page")) || 1));
+    return ok({ ...data.matches, filters: f, matches: list.slice((page - 1) * size, page * size), total: list.length, page, pageSize: size, funnel: { ...data.matches.funnel, eligible: list.length } });
   }
   if (p === "/api/jobs") {
     const stage = q.get("stage") === "passed" ? "passed" : "all";

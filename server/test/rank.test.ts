@@ -47,3 +47,16 @@ describe("rankMatches with skills", () => {
     expect(ranked[0].id).not.toBe("ruby");
   });
 });
+
+describe("ranking while some jobs are still being scored", () => {
+  it("ranks every job, using skills alone for the ones without a score yet", async () => {
+    const { rankMatches } = await import("../src/rank.js");
+    const mk = (id: string, title: string) => ({ id, company: "X", title, location: "", locations: [], postings: [], url: "", postedAt: null, reasons: [] }) as never;
+    const texts = new Map([["a", "React TypeScript Node.js"], ["b", "Java Spring Kotlin Scala"], ["c", "React Node.js PostgreSQL"]]);
+    const ranked = await rankMatches([mk("a", "A"), mk("b", "B"), mk("c", "C")], texts, "React TypeScript Node.js PostgreSQL", async (t) => t.map(() => [1, 0]),
+      async (t) => t.map((x) => (x.startsWith("Java") ? null : [1, 0])));
+    expect(ranked).toHaveLength(3);
+    expect(ranked.at(-1)!.id).toBe("b");                       // no skills in common -> last
+    expect(ranked.find((m) => m.id === "b")!.similarity).toBeUndefined();
+  });
+});
