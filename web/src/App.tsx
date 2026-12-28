@@ -104,6 +104,15 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
+  // Real app: fetch every job board again. Demo (no server): reload the snapshot, with a short pause so the click visibly does something.
+  async function runCollector() {
+    if (import.meta.env.VITE_DEMO === "true") {
+      setLoading(true);
+      await new Promise((r) => setTimeout(r, 900));
+    }
+    await load(true);
+  }
+
   async function saveJob(match: Match) {
     try {
       await saveApplication(match, "saved");
@@ -219,11 +228,9 @@ export default function App() {
             <h1>Today's matches</h1>
             <p>Entry-level software and data roles in the US. Every job shows why it made the list.</p>
           </div>
-          {import.meta.env.VITE_DEMO !== "true" && (
-          <button type="button" className="btn btn-primary" onClick={() => load(true)} disabled={loading}>
-              {loading ? "Collecting…" : "Run collector"}
-            </button>
-          )}
+          <button type="button" className="btn btn-primary" onClick={runCollector} disabled={loading}>
+            {loading ? "Collecting…" : "Run collector"}
+          </button>
         </header>
 
         {error && <div className="error">Couldn't load matches: {error}. Is the server running on port 4000?</div>}
