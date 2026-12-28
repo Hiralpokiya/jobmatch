@@ -216,7 +216,7 @@ export default function App({ user, onSignOut }: AppProps) {
             <header className="header">
               <div>
                 <h1>Applications</h1>
-                <p>Every job you're pursuing, from saved to offer. Move a card with its dropdown.</p>
+                <p>Every job you're pursuing, from saved to offer.</p>
               </div>
             </header>
             <ApplicationsBoard />
