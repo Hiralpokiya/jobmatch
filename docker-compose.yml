@@ -18,5 +18,6 @@ services:
       - ./db/007_users.sql:/docker-entrypoint-initdb.d/007_users.sql:ro
       - ./db/008_application_resume.sql:/docker-entrypoint-initdb.d/008_application_resume.sql:ro
       - ./db/009_inbox.sql:/docker-entrypoint-initdb.d/009_inbox.sql:ro
+      - ./db/010_job_store.sql:/docker-entrypoint-initdb.d/010_job_store.sql:ro
 volumes:
   pgdata:

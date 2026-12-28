@@ -16,7 +16,7 @@ import express, { type Router } from "express";
 import { collect, type Company } from "./collect.js";
 import { buildMatches, optionsKey, parseFilterOptions, DEFAULT_OPTIONS, type FilterOptions, type MatchesResponse, type Stage } from "./matches.js";
 import type { Job } from "./models.js";
-import { openAIEmbed } from "./embeddings.js";
+import { openAIEmbed, pgEmbedCache } from "./embeddings.js";
 import { rankMatches } from "./rank.js";
 import { fitForScore } from "./fit.js";
 import { scorePastedJob, type PastedJob, type ScoreResult } from "./score.js";
@@ -31,7 +31,8 @@ import { pgConnectionStore, type ConnectionStore } from "./connections.js";
 import { pgProfileStore, profileRouter, type ProfileStore } from "./profile.js";
 import { boardFromUrl, greenhouseId, jobUrlKey } from "./urls.js";
 import { collectAdzuna, type AdzunaSearch } from "./sources/adzuna.js";
-import { loadCollected, saveCollected, type Collected } from "./jobCache.js";
+import { type Collected } from "./jobCache.js";
+import { layeredJobStore, pgJobStore } from "./jobStore.js";
 import { clearedCookie, pgUserStore, type User, type UserStore } from "./auth.js";
 import { revokeToken } from "./gmail.js";
 import { authRouter, requireUser, sessionUser, userOf, type CurrentUser } from "./authRoutes.js";
@@ -55,16 +56,21 @@ const TEN_MINUTES = 10 * 60 * 1000;
 //   resume       -> the signed-in person's active resume text (null = no resume yet: no match scores)
 export type Loader = (options: FilterOptions, fresh: boolean, resume: string | null) => Promise<MatchesResponse>;
 
-// Fetching 34 boards takes 10-30 seconds, so keep the raw jobs for 10 minutes.
-// Switching a filter pill then only re-runs the (fast) filters, not the download.
+// The collected jobs live in memory while the server runs, and in Postgres between restarts
+// (jobStore.ts). Switching a filter pill only re-runs the (fast) filters, never the download.
 let collected: Collected | null = null;
-const SAVED_FOR = 60 * 60 * 1000; // a collection saved on disk is reused for an hour after a restart
+let collecting: Promise<Collected> | null = null; // one download at a time, shared by everyone waiting
+const REFRESH_AFTER = 6 * 60 * 60 * 1000;         // older than this: show it, and refresh in the background
 
-export const liveLoader: Loader = async (options, fresh, resume) => {
-  // After a restart, reuse the last collection from disk instead of downloading everything again.
-  if (!collected && !fresh) collected = await loadCollected(SAVED_FOR);
-  // Download again only when you click Run collector, or the last collection is over an hour old.
-  if (!collected || fresh || Date.now() - collected.at > SAVED_FOR) {
+// One database pool for the job store and embedding cache (created on first use).
+let sharedPool: ReturnType<typeof createPool> | null = null;
+const pool = () => (sharedPool ??= createPool());
+const jobStore = () => layeredJobStore(pgJobStore(pool()));
+export const liveEmbed = (apiKey: string) => openAIEmbed(apiKey, fetch, pgEmbedCache(pool()));
+
+// Downloads every job board + Adzuna (10-60 s), keeps the result in memory and saves it to the database.
+function collectNow(): Promise<Collected> {
+  collecting ??= (async () => {
     const started = Date.now();
     const companies: Company[] = JSON.parse(await readFile(new URL("../companies.json", import.meta.url), "utf8"));
     // Job boards and Adzuna run at the same time.
@@ -77,12 +83,46 @@ export const liveLoader: Loader = async (options, fresh, resume) => {
       keys ? collectAdzuna(searches, keys) : Promise.resolve({ jobs: [], errors: [] }),
     ]);
     const jobs = [...boards.jobs, ...adzuna.jobs];
-    collected = { jobs, errors: [...boards.errors, ...adzuna.errors], companies: companies.length, searches: searches.length, at: Date.now() };
-    await saveCollected(collected).catch(() => {});
+    const errors = [...boards.errors, ...adzuna.errors];
+    // Safety net: if the job boards were unreachable (network trouble), this run finds far fewer jobs.
+    // Don't let a bad run replace a good collection: keep the old jobs and report the problem.
+    if (collected && jobs.length < collected.jobs.length * 0.5) {
+      console.warn(`Collection looks broken (${jobs.length} jobs vs ${collected.jobs.length} before; ${errors.length} boards failed). Keeping the previous jobs.`);
+      collected = { ...collected, errors: [`Couldn't refresh jobs just now (${errors.length} job boards failed). Showing the last collection.`, ...collected.errors.filter((e) => !e.startsWith("Couldn't refresh"))] };
+      return collected;
+    }
+    if (!jobs.length) throw new Error(`Couldn't reach any job board (${errors.length} failed). Try again in a minute.`);
+    const fresh: Collected = { jobs, errors, companies: companies.length, searches: searches.length, at: Date.now() };
+    collected = fresh;
     // Shows where the time went, so slow boards are easy to spot.
     const slowest = [...boards.timings].sort((a, b) => b.ms - a.ms).slice(0, 3).map((t) => `${t.name} ${(t.ms / 1000).toFixed(1)}s`).join(", ");
     console.log(`Collected ${jobs.length} jobs in ${((Date.now() - started) / 1000).toFixed(1)}s (slowest: ${slowest})`);
+    const saveStart = Date.now();
+    await jobStore().save(fresh);
+    console.log(`Saved the collection in ${((Date.now() - saveStart) / 1000).toFixed(1)}s`);
+    return fresh;
+  })().finally(() => { collecting = null; });
+  return collecting;
+}
+
+// Loads the saved collection into memory (called once at startup, and on the first request).
+export async function warmUp(): Promise<void> {
+  if (collected) return;
+  const started = Date.now();
+  collected = await jobStore().load();
+  if (collected) console.log(`Loaded ${collected.jobs.length} saved jobs in ${((Date.now() - started) / 1000).toFixed(1)}s (collected ${new Date(collected.at).toISOString()})`);
+}
+
+export const liveLoader: Loader = async (options, fresh, resume) => {
+  if (!collected) await warmUp();
+  if (fresh || !collected) {
+    // "Run collector", or nothing saved yet (first run ever): wait for the download.
+    await collectNow();
+  } else if (Date.now() - collected.at > REFRESH_AFTER && !collecting) {
+    // Old but usable: answer now with what we have, and refresh in the background for next time.
+    void collectNow().catch((err) => console.warn(`Background collection failed: ${(err as Error).message}`));
   }
+  if (!collected) throw new Error("No jobs collected yet.");
   const { jobs } = collected;
   const result = buildMatches(jobs, collected.companies, [...collected.errors], options);
   result.searches = collected.searches;
@@ -103,7 +143,7 @@ export const liveLoader: Loader = async (options, fresh, resume) => {
   }
   const jobTexts = new Map(jobs.map((j) => [`${j.source}:${j.externalId}`, `${j.title}\n${j.description}`]));
   try {
-    result.matches = await rankMatches(result.matches, jobTexts, resume, openAIEmbed(apiKey));
+    result.matches = await rankMatches(result.matches, jobTexts, resume, liveEmbed(apiKey));
     result.scored = true;
   } catch (err) {
     result.errors.push(`Scoring skipped: ${(err as Error).message}`);
@@ -112,11 +152,15 @@ export const liveLoader: Loader = async (options, fresh, resume) => {
 };
 
 // Finds a collected job by id (for tailoring). Tests pass their own.
-export const liveLookup: JobLookup = async (id) => collected?.jobs.find((j) => `${j.source}:${j.externalId}` === id) ?? null;
+export const liveLookup: JobLookup = async (id) => {
+  if (!collected) await warmUp().catch(() => {}); // right after a restart
+  return collected?.jobs.find((j) => `${j.source}:${j.externalId}` === id) ?? null;
+};
 
 // Finds a collected job by the address of the page you're on (for the extension's side panel).
 export type UrlLookup = (url: string) => Promise<Job | null>;
 export const liveUrlLookup: UrlLookup = async (url) => {
+  if (!collected) await warmUp().catch(() => {});
   const jobs = collected?.jobs ?? [];
   const gh = greenhouseId(url);
   if (gh) {
@@ -134,7 +178,7 @@ export type Scorer = (job: PastedJob, resume: string) => Promise<ScoreResult>;
 
 export const liveScorer: Scorer = async (job, resume) => {
   const apiKey = process.env.OPENAI_API_KEY;
-  return scorePastedJob(job, resume, apiKey && resume ? openAIEmbed(apiKey) : null);
+  return scorePastedJob(job, resume, apiKey && resume ? liveEmbed(apiKey) : null);
 };
 
 // The text of a person's active resume (the one used for matching), or null if they have none.
@@ -404,6 +448,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   try {
     const files = await migrate(migrationPool);
     console.log(`Database ready (${files.length} schema files checked)`);
+    // Load the saved jobs now, so the first visitor doesn't wait for it.
+    await warmUp().catch((err) => console.warn(`Saved jobs not loaded: ${(err as Error).message}`));
   } catch (err) {
     console.warn(`Database not updated: ${(err as Error).message}. Is Docker running? (docker compose up -d)`);
   } finally {
