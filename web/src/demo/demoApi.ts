@@ -1,7 +1,7 @@
 // Public demo mode (VITE_DEMO=true): answers every /api/... request inside the browser
 // from a snapshot of real public job postings and a fictional resume. No server, no database,
 // no OpenAI. Anything a visitor changes lives in memory and resets on refresh.
-import data from "./demo-data.json";
+import snapshot from "./demo-data.json";
 import type { Application, FilterOptions, JobRow, Match, Status } from "../types";
 import { resumeFileToText } from "./readResume";
 
@@ -10,9 +10,13 @@ const ok = (body: Json, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const fail = (status: number, error: string) => ok({ error }, status);
 
+// The demo starts with the snapshot built into the site, then swaps in live jobs from /api/demo-live.
+type DemoData = typeof snapshot;
+let data: DemoData = snapshot;
 let matches = data.matches.matches as unknown as Match[];
 type Report = { matched: string[]; missing: string[]; coverage: number; jobTitle?: string; minYears?: number | null };
-const details = data.details as unknown as Record<string, { job: Record<string, unknown>; keywords: Report; jobSkills: string[] }>;
+type Details = Record<string, { job: Record<string, unknown>; keywords: Report; jobSkills: string[] }>;
+let details = data.details as unknown as Details;
 
 // ---- rescoring against whichever resume is active (an uploaded one included) ----
 const PATTERNS = (data.skillPatterns as [string, string, string][]).map(([name, src, flags]) => [name, new RegExp(src, flags)] as const);
@@ -133,6 +137,8 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
   const q = url.searchParams;
 
   if (p === "/api/matches") {
+    if (q.get("refresh") === "1") await fetchLive();                    // Run collector: wait for live jobs
+    else if (liveLoad) await Promise.race([liveLoad, wait(3500)]);      // first visit: live if it's quick, else snapshot
     const f = parseFilters(q);
     const list = filtered(f);
     return ok({ ...data.matches, filters: f, matches: list, funnel: { ...data.matches.funnel, eligible: list.length } });
@@ -266,12 +272,39 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
 // Score the starting list the same way, so labels don't jump when a visitor uploads a resume.
 rescore(data.resume);
 
+// ---- live jobs from the serverless collector ----
+let realFetch: typeof fetch = (...args) => fetch(...args);
+let liveLoad: Promise<boolean> | null = null;
+
+function useData(next: DemoData) {
+  data = next;
+  matches = next.matches.matches as unknown as Match[];
+  details = next.details as unknown as Details;
+  rescore(activeText()); // keep scoring against whatever resume the visitor is using
+}
+
+// Asks /api/demo-live for fresh jobs. Vercel's CDN usually answers instantly from its 10-minute cache;
+// a cold run collects from the job boards (up to ~40 s). On any failure the snapshot stays.
+function fetchLive(): Promise<boolean> {
+  liveLoad = realFetch("/api/demo-live")
+    .then((res) => (res.ok ? res.json() : null))
+    .then((live) => {
+      if (!live || !live.matches) return false;
+      useData(live as DemoData);
+      return true;
+    })
+    .catch(() => false);
+  return liveLoad;
+}
+const wait = (ms: number) => new Promise<false>((r) => setTimeout(() => r(false), ms));
+
 // Replaces fetch for /api/* requests only; everything else (fonts, links) goes to the network as usual.
 export function installDemo() {
-  const realFetch = window.fetch.bind(window);
+  realFetch = window.fetch.bind(window);
+  void fetchLive(); // start fetching live jobs right away; the page shows the snapshot until they arrive
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === "string" || input instanceof URL ? input.toString() : input.url, window.location.origin);
-    if (!url.pathname.startsWith("/api/")) return realFetch(input, init);
+    if (!url.pathname.startsWith("/api/") || url.pathname === "/api/demo-live") return realFetch(input, init);
     const method = (init?.method ?? "GET").toUpperCase();
     let body: unknown = init?.body ?? null; // a File for uploads
     if (typeof init?.body === "string") {
