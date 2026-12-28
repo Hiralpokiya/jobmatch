@@ -1,0 +1,271 @@
+import { randomBytes } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { classifyByRules, companyCandidates, matchApplication, statusAfterEmail, type EmailHead } from "../src/emailRules.js";
+import { parseFrom } from "../src/gmail.js";
+import { secretBox } from "../src/secretBox.js";
+import { classifyWithAI, syncInbox, type InboxEmail, type InboxStore, type NewEmail } from "../src/inbox.js";
+import type { Application, ApplicationsStore, Status } from "../src/applications.js";
+import { createApp } from "../src/server.js";
+import { testDeps } from "./helpers.js";
+
+const head = (subject: string, snippet = "", fromName = "Acme Recruiting", fromEmail = "no-reply@greenhouse.io"): EmailHead => ({ subject, snippet, fromName, fromEmail });
+
+describe("sorting rules", () => {
+  it.each([
+    ["Thank you for applying to Stripe", "", "applied"],
+    ["Your application to Robinhood", "Unfortunately, we have decided to move forward with other candidates", "rejection"],
+    ["Interview invitation: Software Engineer", "", "interview"],
+    ["Next steps", "We'd like to schedule a call to learn more", "interview"],
+    ["Complete your HackerRank assessment", "", "assessment"],
+    ["Your offer letter", "We are pleased to extend an offer", "offer"],
+    ["Continue to apply for the job Junior Software Engineer", "", "reminder"],
+    ["Verify your email address", "Your verification code is 123456", "verification"],
+    ["30 new jobs for software engineer", "", "job_alert"],
+    ["Quick question", "I came across your profile and wanted to reach out", "recruiter"],
+  ])("%s -> %s", (subject, snippet, expected) => {
+    expect(classifyByRules(head(subject, snippet))).toBe(expected);
+  });
+
+  it("returns null when unsure (those go to AI)", () => {
+    expect(classifyByRules(head("Following up", "Hi Hiral, checking in about last week"))).toBeNull();
+  });
+
+  it("knows job-alert senders", () => {
+    expect(classifyByRules(head("Software Engineer at Ramp and more", "", "LinkedIn", "jobalerts-noreply@linkedin.com"))).toBe("job_alert");
+  });
+});
+
+describe("which company and application an email is about", () => {
+  it("reads the company from the sender name, subject or domain", () => {
+    expect(companyCandidates(head("Update", "", "Robinhood Recruiting"))).toContain("Robinhood");
+    expect(companyCandidates(head("Thank you for applying to Stripe", "", "Greenhouse", "no-reply@greenhouse.io"))).toContain("Stripe");
+    expect(companyCandidates(head("Hello", "", "Careers", "careers@figma.com"))).toContain("figma");
+    expect(companyCandidates(head("Hello", "", "Careers", "x@myworkday.com"))).not.toContain("myworkday");
+  });
+
+  const app = (id: number, company: string, title: string, status: Status, createdAt = "2026-12-01T00:00:00Z"): Application => ({
+    id, company, title, url: `https://x/${id}`, source: null, externalId: null, status, referralContact: null, notes: null, appliedAt: null, createdAt, updatedAt: createdAt, resume: null,
+  });
+
+  it("matches the tracked job, preferring the one whose title is in the email", () => {
+    const apps = [app(1, "Robinhood", "Software Engineer", "applied"), app(2, "Robinhood, Inc.", "Software Engineer, Developer Infrastructure", "applied")];
+    const e = head("Your application for Software Engineer, Developer Infrastructure", "", "Robinhood Recruiting");
+    expect(matchApplication(e, new Date("2026-12-20"), apps)?.id).toBe(2);
+  });
+
+  it("ignores emails from before you saved the job", () => {
+    const apps = [app(1, "Stripe", "SWE", "applied", "2026-12-20T00:00:00Z")];
+    expect(matchApplication(head("Thank you for applying to Stripe"), new Date("2026-11-01"), apps)).toBeNull();
+  });
+
+  it("moves statuses forward only, and never reopens a rejection", () => {
+    expect(statusAfterEmail("rejection", "applied")).toBe("rejected");
+    expect(statusAfterEmail("interview", "applied")).toBe("interview");
+    expect(statusAfterEmail("assessment", "saved")).toBe("interview");
+    expect(statusAfterEmail("applied", "saved")).toBe("applied");
+    expect(statusAfterEmail("applied", "interview")).toBeNull();   // no going back
+    expect(statusAfterEmail("interview", "rejected")).toBeNull();  // no reopening
+    expect(statusAfterEmail("rejection", "offer")).toBeNull();     // offers are never touched
+    expect(statusAfterEmail("job_alert", "applied")).toBeNull();
+  });
+
+  it("parses From headers", () => {
+    expect(parseFrom('"Robinhood Recruiting" <no-reply@greenhouse.io>')).toEqual({ name: "Robinhood Recruiting", email: "no-reply@greenhouse.io" });
+    expect(parseFrom("jobs@ramp.com")).toEqual({ name: "jobs@ramp.com", email: "jobs@ramp.com" });
+  });
+});
+
+describe("token encryption", () => {
+  it("round-trips, uses a new IV each time, and detects tampering", () => {
+    const box = secretBox(randomBytes(32));
+    const a = box.seal("1//refresh-token"), b = box.seal("1//refresh-token");
+    expect(a).not.toBe(b);
+    expect(a).not.toContain("refresh-token");
+    expect(box.open(a)).toBe("1//refresh-token");
+    const parts = a.split("."); parts[3] = Buffer.from("x" + Buffer.from(parts[3], "base64").toString()).toString("base64");
+    expect(() => box.open(parts.join("."))).toThrow();
+    expect(() => secretBox(randomBytes(32)).open(a)).toThrow(); // wrong key
+  });
+});
+
+describe("AI sorting", () => {
+  it("maps labels and drops non-job emails", async () => {
+    const chat = async () => JSON.stringify({ labels: ["interview", "not_job", "other_job", "banana"] });
+    expect(await classifyWithAI([head("a"), head("b"), head("c"), head("d")], chat)).toEqual(["interview", "ignored", "other", "other"]);
+  });
+  it("falls back to other when the reply isn't JSON", async () => {
+    expect(await classifyWithAI([head("a")], async () => "sorry")).toEqual(["other"]);
+  });
+});
+
+// ---- sync with a fake Gmail ----
+
+function memoryInbox(sealed: string | null): InboxStore & { rows: (NewEmail & { id: number; isRead: boolean })[] } {
+  let account = sealed ? { email: "me@gmail.com", sealedToken: sealed, lastSyncAt: null as string | null } : null;
+  const rows: (NewEmail & { id: number; isRead: boolean })[] = [];
+  const view = (r: (typeof rows)[number]): InboxEmail => ({ ...r, receivedAt: r.receivedAt.toISOString(), application: r.applicationId ? { id: r.applicationId, company: "", title: "", status: "applied" } : null });
+  return {
+    rows,
+    async account() { return account; },
+    async saveAccount(email, s) { account = { email, sealedToken: s, lastSyncAt: null }; },
+    async deleteAccount() { account = null; rows.length = 0; },
+    async markSynced() { if (account) account.lastSyncAt = new Date().toISOString(); },
+    async knownIds(ids) { return new Set(rows.filter((r) => ids.includes(r.gmailId)).map((r) => r.gmailId)); },
+    async insert(e) { e.forEach((x) => rows.push({ ...x, id: rows.length + 1, isRead: false })); },
+    async list() { return rows.filter((r) => r.category !== "ignored").map(view); },
+    async get(id) { const r = rows.find((x) => x.id === id); return r ? view(r) : null; },
+    async markRead(id) { const r = rows.find((x) => x.id === id); if (r) r.isRead = true; },
+    async markAllRead() { rows.forEach((r) => (r.isRead = true)); },
+    async clearChange(id) { const r = rows.find((x) => x.id === id); if (r) r.statusChange = null; },
+  };
+}
+
+function memoryApps(apps: Application[]): ApplicationsStore {
+  return {
+    async list() { return apps; },
+    async create() { throw new Error("unused"); },
+    async updateStatus(id, status) { const a = apps.find((x) => x.id === id); if (!a) return null; a.status = status; return { ...a }; },
+    async attachResume() { return null; },
+  };
+}
+
+const MESSAGES: Record<string, { from: string; subject: string; snippet: string; date: string }> = {
+  m1: { from: '"Robinhood Recruiting" <no-reply@greenhouse.io>', subject: "Thank you for applying to Robinhood", snippet: "We received your application", date: "2026-12-20T10:00:00Z" },
+  m2: { from: '"Robinhood Recruiting" <no-reply@greenhouse.io>', subject: "Update on your application", snippet: "Unfortunately we will not be moving forward", date: "2026-12-26T10:00:00Z" },
+  m3: { from: "Priya <priya@example.com>", subject: "Following up", snippet: "Hi! Checking in", date: "2026-12-26T11:00:00Z" },
+  m4: { from: '"Stripe" <careers@stripe.com>', subject: "Interview invitation", snippet: "We'd love to schedule a call", date: "2026-12-27T09:00:00Z" },
+};
+
+function fakeGoogle(opts: { revoked?: boolean } = {}) {
+  const calls: string[] = [];
+  const fn = (async (input: string | URL | Request) => {
+    const url = String(input);
+    calls.push(url);
+    if (url.includes("oauth2.googleapis.com/token")) {
+      return opts.revoked ? new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 }) : new Response(JSON.stringify({ access_token: "access" }));
+    }
+    if (url.includes("/messages?")) return new Response(JSON.stringify({ messages: Object.keys(MESSAGES).map((id) => ({ id })) }));
+    const m = url.match(/\/messages\/(\w+)\?/);
+    if (m) {
+      const x = MESSAGES[m[1]];
+      return new Response(JSON.stringify({ id: m[1], threadId: `t-${m[1]}`, snippet: x.snippet, internalDate: String(Date.parse(x.date)), payload: { headers: [{ name: "From", value: x.from }, { name: "Subject", value: x.subject }] } }));
+    }
+    return new Response(null, { status: 404 });
+  }) as typeof fetch;
+  return { fn, calls };
+}
+
+const GOOGLE = { clientId: "cid", clientSecret: "secret", redirectUri: "http://localhost:5173/api/auth/google/callback" };
+
+describe("syncInbox", () => {
+  const appsFixture = (): Application[] => [
+    { id: 1, company: "Robinhood", title: "Software Engineer", url: "https://x/1", source: null, externalId: null, status: "applied", referralContact: null, notes: null, appliedAt: null, createdAt: "2026-12-19T00:00:00Z", updatedAt: "2026-12-19T00:00:00Z", resume: null },
+    { id: 2, company: "Stripe", title: "SWE", url: "https://x/2", source: null, externalId: null, status: "applied", referralContact: null, notes: null, appliedAt: null, createdAt: "2026-12-19T00:00:00Z", updatedAt: "2026-12-19T00:00:00Z", resume: null },
+  ];
+
+  it("sorts new emails, moves applications, and uses AI once for the unsure ones", async () => {
+    const box = secretBox(randomBytes(32));
+    const inbox = memoryInbox(box.seal("refresh"));
+    const apps = appsFixture();
+    let aiCalls = 0;
+    const { fn, calls } = fakeGoogle();
+    const result = await syncInbox({
+      inbox, applications: memoryApps(apps), google: GOOGLE, box, fetchFn: fn,
+      chat: async () => { aiCalls++; return JSON.stringify({ labels: ["not_job"] }); },
+      allowAI: async () => true,
+    });
+    expect(result.added).toBe(3);               // m3 was "not_job"
+    expect(aiCalls).toBe(1);
+    expect(apps.find((a) => a.id === 1)!.status).toBe("rejected");  // applied -> (confirmation, no change) -> rejected
+    expect(apps.find((a) => a.id === 2)!.status).toBe("interview");
+    expect(result.moved.map((m) => `${m.company}:${m.from}->${m.to}`)).toEqual(["Robinhood:applied->rejected", "Stripe:applied->interview"]);
+    expect(calls.every((u) => !u.includes("format=full"))).toBe(true); // never downloads full messages
+    expect(calls.filter((u) => u.includes("format=metadata"))).toHaveLength(4);
+
+    // second sync: nothing new, nothing fetched again
+    const again = fakeGoogle();
+    const second = await syncInbox({ inbox, applications: memoryApps(apps), google: GOOGLE, box, fetchFn: again.fn, chat: null, allowAI: async () => true });
+    expect(second.added).toBe(0);
+    expect(again.calls.filter((u) => u.includes("format=metadata"))).toHaveLength(0);
+  });
+
+  it("puts unsure emails in Other when the AI limit is reached", async () => {
+    const box = secretBox(randomBytes(32));
+    const inbox = memoryInbox(box.seal("refresh"));
+    await syncInbox({ inbox, applications: memoryApps(appsFixture()), google: GOOGLE, box, fetchFn: fakeGoogle().fn, chat: async () => { throw new Error("should not be called"); }, allowAI: async () => false });
+    expect(inbox.rows.find((r) => r.gmailId === "m3")?.category).toBe("other");
+  });
+
+  it("forgets the connection when access was removed in Google", async () => {
+    const box = secretBox(randomBytes(32));
+    const inbox = memoryInbox(box.seal("refresh"));
+    await expect(syncInbox({ inbox, applications: memoryApps([]), google: GOOGLE, box, fetchFn: fakeGoogle({ revoked: true }).fn, chat: null, allowAI: async () => false })).rejects.toThrow(/Connect Gmail again/);
+    expect(await inbox.account()).toBeNull();
+  });
+});
+
+describe("inbox API", () => {
+  async function call(app: ReturnType<typeof createApp>, method: string, path: string, cookie = "") {
+    const server = app.listen(0);
+    const { port } = server.address() as { port: number };
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`, { method, redirect: "manual", headers: cookie ? { Cookie: cookie } : {} });
+      const text = await res.text();
+      return { status: res.status, body: text ? JSON.parse(text.startsWith("{") ? text : "null") : null, location: res.headers.get("location"), setCookie: res.headers.getSetCookie() };
+    } finally {
+      server.close();
+    }
+  }
+
+  it("connect -> Google -> callback stores the token encrypted; sync and undo work", async () => {
+    const box = secretBox(randomBytes(32));
+    const inbox = memoryInbox(null);
+    const apps = [{ id: 1, company: "Robinhood", title: "Software Engineer", url: "https://x/1", source: null, externalId: null, status: "applied" as Status, referralContact: null, notes: null, appliedAt: null, createdAt: "2026-12-19T00:00:00Z", updatedAt: "2026-12-19T00:00:00Z", resume: null }];
+    const google = fakeGoogle();
+    const tokenFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("oauth2.googleapis.com/token") && String(init?.body).includes("authorization_code")) {
+        return new Response(JSON.stringify({ access_token: "a", refresh_token: "1//secret-refresh", scope: "openid email https://www.googleapis.com/auth/gmail.readonly" }));
+      }
+      if (url.includes("userinfo")) return new Response(JSON.stringify({ email: "Me@Gmail.com" }));
+      return google.fn(input, init);
+    }) as typeof fetch;
+    const app = createApp({ ...testDeps(), google: GOOGLE, inbox: () => inbox, applications: () => memoryApps(apps), secretBox: async () => box, fetchFn: tokenFetch, chat: () => null });
+
+    const start = await call(app, "GET", "/api/gmail/connect");
+    const url = new URL(start.location!);
+    expect(url.searchParams.get("scope")).toContain("gmail.readonly");
+    expect(url.searchParams.get("scope")).not.toMatch(/gmail\.(send|modify|compose)|mail\.google\.com/);
+    expect(url.searchParams.get("redirect_uri")).toBe("http://localhost:5173/api/gmail/callback");
+    expect(url.searchParams.get("access_type")).toBe("offline");
+    const state = url.searchParams.get("state")!;
+    expect((await call(app, "GET", `/api/gmail/callback?code=c&state=forged`, `jm_gmail_state=${state}`)).location).toMatch(/error=/);
+    const back = await call(app, "GET", `/api/gmail/callback?code=c&state=${state}`, `jm_gmail_state=${state}`);
+    expect(back.location).toBe("/inbox?connected=1");
+    const acct = await inbox.account();
+    expect(acct?.email).toBe("me@gmail.com");
+    expect(acct?.sealedToken).not.toContain("secret-refresh"); // stored encrypted
+    expect(box.open(acct!.sealedToken)).toBe("1//secret-refresh");
+
+    const sync = await call(app, "POST", "/api/inbox/sync");
+    expect(sync.status).toBe(200);
+    expect(apps[0].status).toBe("rejected");
+    const list = await call(app, "GET", "/api/inbox");
+    expect(list.body).toMatchObject({ connected: true, email: "me@gmail.com", googleReady: true });
+    const moved = list.body.emails.find((e: InboxEmail) => e.statusChange);
+    expect(moved.statusChange).toEqual({ from: "applied", to: "rejected" });
+    expect((await call(app, "POST", `/api/inbox/${moved.id}/undo`)).status).toBe(200);
+    expect(apps[0].status).toBe("applied");
+    expect((await call(app, "POST", `/api/inbox/${moved.id}/undo`)).status).toBe(404); // only once
+
+    expect((await call(app, "DELETE", "/api/gmail")).status).toBe(200);
+    expect(google.calls.some((u) => u.includes("oauth2.googleapis.com/revoke"))).toBe(true);
+    expect((await call(app, "GET", "/api/inbox")).body).toMatchObject({ connected: false, emails: [] });
+  });
+
+  it("explains when Google isn't set up", async () => {
+    const app = createApp({ ...testDeps(), google: null, inbox: () => memoryInbox(null) });
+    expect((await call(app, "GET", "/api/inbox")).body).toMatchObject({ googleReady: false, connected: false });
+    expect((await call(app, "POST", "/api/inbox/sync")).body.error).toMatch(/GOOGLE_CLIENT_ID/);
+  });
+});

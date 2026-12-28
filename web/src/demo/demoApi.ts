@@ -2,7 +2,7 @@
 // from a snapshot of real public job postings and a fictional resume. No server, no database,
 // no OpenAI. Anything a visitor changes lives in memory and resets on refresh.
 import snapshot from "./demo-data.json";
-import type { Application, FilterOptions, JobRow, Match, Status } from "../types";
+import type { Application, FilterOptions, InboxEmail, JobRow, Match, Status } from "../types";
 import { resumeFileToText } from "./readResume";
 
 type Json = object; // any JSON-able value
@@ -58,6 +58,36 @@ let applications: Application[] = [
   sampleApp(3, matches[2], "saved"),
 ].filter(Boolean) as Application[];
 let nextAppId = 10;
+
+// Sample inbox (fictional emails about the sample jobs), so the demo shows what Gmail sorting looks like.
+const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+function sampleEmail(id: number, m: Match | undefined, category: InboxEmail["category"], fromName: string, subject: string, snippet: string, hours: number, isRead = false): InboxEmail | null {
+  const company = m?.company ?? "Example Co";
+  return {
+    id, gmailId: `demo${id}`, threadId: `demo${id}`, fromName: fromName.replace("{c}", company), fromEmail: "no-reply@example.com",
+    subject: subject.replace("{c}", company).replace("{t}", m?.title ?? "Software Engineer"), snippet: snippet.replace("{c}", company),
+    receivedAt: hoursAgo(hours), category, sortedBy: "rule", application: null, statusChange: null, isRead,
+  };
+}
+let inboxConnected = true;
+let inbox: InboxEmail[] = [
+  sampleEmail(1, matches[1], "interview", "{c} Recruiting", "Interview invitation: {t}", "Hi Alex, thanks for applying to {c}! We'd like to schedule a 30-minute phone screen…", 3),
+  sampleEmail(2, matches[3], "assessment", "{c} Talent", "Your {c} coding assessment", "Please complete the online assessment within 7 days…", 20),
+  sampleEmail(3, matches[4], "reminder", "{c} Careers", "Continue to apply for the job {t}", "You started an application but didn't finish it…", 30),
+  sampleEmail(4, matches[5], "recruiter", "Sam Patel ({c})", "Quick chat about a role at {c}?", "I came across your profile and think you'd be a great fit…", 46),
+  sampleEmail(5, matches[2], "applied", "{c} Recruiting", "Thank you for applying to {c}", "We've received your application and will review it soon.", 52, true),
+  sampleEmail(6, matches[6], "rejection", "{c} Recruiting", "Update on your application", "Unfortunately, we've decided to move forward with other candidates…", 70, true),
+  sampleEmail(7, undefined, "job_alert", "Job board alerts", "12 new jobs for Software Engineer", "Software Engineer at companies hiring near you…", 80, true),
+  sampleEmail(8, undefined, "verification", "Example Careers", "Verify your email address", "Your verification code is 482913.", 96, true),
+].filter((e): e is InboxEmail => e !== null);
+// The interview email moved the sample application from Applied to Interview (shows the Undo link).
+{
+  const app = applications.find((a) => a.id === 2);
+  if (app && inbox[0]) {
+    app.status = "interview";
+    inbox[0] = { ...inbox[0], application: { id: app.id, company: app.company, title: app.title, status: "interview" }, statusChange: { from: "applied", to: "interview" } };
+  }
+}
 
 function sampleApp(id: number, m: Match | undefined, status: Status, referralContact: string | null = null): Application | null {
   if (!m) return null;
@@ -139,6 +169,23 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
   // The demo has no accounts: everyone is the same sample visitor.
   if (p === "/api/auth/me") return ok({ user: { id: 0, email: "demo@example.com", name: "Demo visitor", hasPassword: false, hasGoogle: false }, google: false });
   if (p === "/api/auth/logout") return ok({ ok: true });
+
+  // inbox (sample data, nothing is read from anyone's email)
+  if (p === "/api/inbox" && method === "GET") return ok({ googleReady: true, connected: inboxConnected, email: inboxConnected ? "alex.rivera@example.com" : null, lastSyncAt: inboxConnected ? hoursAgo(0.05) : null, emails: inboxConnected ? inbox : [] });
+  if (p === "/api/inbox/sync") return ok({ added: 0, moved: [], sortedByAI: 0 });
+  if (p === "/api/inbox/read-all") { inbox = inbox.map((e) => ({ ...e, isRead: true })); return ok({ ok: true }); }
+  if (/^\/api\/inbox\/\d+\/read$/.test(p)) { const id = Number(p.split("/")[3]); inbox = inbox.map((e) => (e.id === id ? { ...e, isRead: true } : e)); return ok({ ok: true }); }
+  if (/^\/api\/inbox\/\d+\/undo$/.test(p)) {
+    const id = Number(p.split("/")[3]);
+    const e = inbox.find((x) => x.id === id);
+    if (!e?.statusChange || !e.application) return fail(404, "Nothing to undo.");
+    const app = applications.find((a) => a.id === e.application!.id);
+    if (app) app.status = e.statusChange.from;
+    inbox = inbox.map((x) => (x.id === id ? { ...x, statusChange: null } : x));
+    return ok({ application: app });
+  }
+  if (p === "/api/gmail" && method === "DELETE") { inboxConnected = false; return ok({ ok: true }); }
+  if (p === "/api/gmail/connect") return fail(400, "The demo can't connect a real Gmail. Run JobMatch locally to try it.");
 
   if (p === "/api/matches") {
     if (q.get("refresh") === "1") await fetchLive(true);                   // Run collector: wait for live jobs

@@ -193,3 +193,41 @@ export type Profile = Partial<Record<
   | "yearsExperience" | "veteranStatus" | "disabilityStatus",
   string
 >>;
+
+// Inbox (GET /api/inbox)
+export const EMAIL_CATEGORIES = ["interview", "recruiter", "assessment", "offer", "rejection", "reminder", "applied", "verification", "job_alert", "other"] as const;
+export type EmailCategory = (typeof EMAIL_CATEGORIES)[number];
+export const EMAIL_CATEGORY_LABELS: Record<EmailCategory, string> = {
+  interview: "Interview", recruiter: "Recruiter", assessment: "Assessment", offer: "Offer", rejection: "Rejection",
+  reminder: "Reminder", applied: "Applied", verification: "Verification", job_alert: "Job alerts", other: "Other",
+};
+
+export interface InboxEmail {
+  id: number;
+  gmailId: string;
+  threadId: string;
+  fromName: string;
+  fromEmail: string;
+  subject: string;
+  snippet: string;
+  receivedAt: string;
+  category: EmailCategory;
+  sortedBy: "rule" | "ai" | "none";
+  application: { id: number; company: string; title: string; status: Status } | null;
+  statusChange: { from: Status; to: Status } | null;
+  isRead: boolean;
+}
+
+export interface InboxResponse {
+  googleReady: boolean;
+  connected: boolean;
+  email: string | null;
+  lastSyncAt: string | null;
+  emails: InboxEmail[];
+}
+
+export interface SyncResult {
+  added: number;
+  moved: { company: string; title: string; from: Status; to: Status }[];
+  sortedByAI: number;
+}

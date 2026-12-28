@@ -663,3 +663,47 @@ a.app-resume:hover { text-decoration: underline; }
   .app-row { grid-template-columns: 36px minmax(0, 1fr); gap: 8px 12px; padding: 14px; }
   .app-status { grid-row: auto; grid-column: 2; justify-self: start; }
 }
+
+/* Inbox */
+.inbox .tracker-tabs { flex-wrap: wrap; overflow: visible; gap: 0 24px; }
+.connect-card { max-width: 560px; padding: 28px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); display: flex; flex-direction: column; gap: 14px; }
+.connect-card h2 { margin: 0; font-size: 22px; }
+.connect-card p { margin: 0; line-height: 1.55; font-size: 14px; }
+.connect-icon { width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.connect-points { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.5; color: #3f4249; }
+.connect-btn { align-self: flex-start; display: inline-flex; align-items: center; text-decoration: none; }
+.inbox-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 16px 0 18px; font-size: 13px; }
+.inbox-account { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--ink); }
+.link-quiet.strong { color: var(--ink); font-weight: 600; }
+.inbox-note { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; background: var(--ok-soft); color: var(--ok-ink); font-size: 14px; }
+.inbox-section { margin: 8px 0 10px; font: 600 14px Inter, sans-serif; color: var(--muted); }
+.inbox-section.needs { color: var(--ok-ink); }
+.mail-list { list-style: none; margin: 0 0 22px; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.mail-row { border-top: 1px solid var(--line-soft); }
+.mail-row:first-child { border-top: none; }
+.mail-open { all: unset; box-sizing: border-box; width: 100%; display: flex; gap: 14px; padding: 14px 18px; cursor: pointer; }
+.mail-open:hover { background: #fafaf8; }
+.mail-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mail-avatar { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 15px; }
+.mail-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.mail-top { display: flex; justify-content: space-between; gap: 12px; }
+.mail-from { font-size: 15px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail-time { flex: none; font-size: 13px; color: var(--muted); }
+.mail-subject { font-size: 14px; color: #3f4249; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail-snippet { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail-row.unread .mail-from { font-weight: 700; }
+.mail-row.unread .mail-subject { color: var(--ink); font-weight: 600; }
+.mail-row.unread .mail-time { color: var(--accent); font-weight: 600; }
+.mail-tag { --tag: #5b5e66; align-self: flex-start; margin-top: 5px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--tag); background: color-mix(in srgb, var(--tag) 11%, white); }
+.tag-interview { --tag: #c2410c; } .tag-assessment { --tag: #b45309; } .tag-offer { --tag: #15803d; } .tag-rejection { --tag: #b42318; }
+.tag-recruiter { --tag: #7c3aed; } .tag-reminder { --tag: #a16207; } .tag-applied { --tag: #2b59c3; } .tag-verification { --tag: #0f766e; }
+.tag-job_alert { --tag: #5b5e66; } .tag-other { --tag: #5b5e66; }
+.mail-link { margin: -6px 18px 12px 70px; padding: 8px 12px; border-radius: 8px; background: var(--bg); font-size: 13px; color: #3f4249; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.mail-link.moved { background: var(--accent-soft); color: var(--accent-ink); }
+.spin { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (max-width: 600px) {
+  .mail-open { padding: 12px 14px; gap: 12px; }
+  .mail-link { margin: -4px 14px 12px 64px; }
+  .inbox .tracker-tabs { flex-wrap: nowrap; overflow-x: auto; }
+}

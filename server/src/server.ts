@@ -36,6 +36,9 @@ import { pgUserStore, type User, type UserStore } from "./auth.js";
 import { authRouter, requireUser, sessionUser, userOf, type CurrentUser } from "./authRoutes.js";
 import { googleConfig, type GoogleConfig } from "./google.js";
 import { aiLimit, aiLimitConfig, pgAiUsageStore, type AiLimitConfig, type AiUsageStore } from "./aiLimit.js";
+import { pgInboxStore, type InboxStore } from "./inbox.js";
+import { inboxRouter } from "./inboxRoutes.js";
+import { loadSecretBox, type SecretBox } from "./secretBox.js";
 
 // Load secrets from jobmatch/.env (OPENAI_API_KEY) if the file exists.
 try {
@@ -148,6 +151,8 @@ export interface AppDeps {
   resumes?: (userId: number) => ResumeStore;
   connections?: (userId: number) => ConnectionStore;
   profile?: (userId: number) => ProfileStore;
+  inbox?: (userId: number) => InboxStore;
+  secretBox?: () => Promise<SecretBox>;   // encrypts the Gmail refresh token
   users?: UserStore;
   currentUser?: CurrentUser;     // tests: a fixed user instead of looking up the session cookie
   aiUsage?: AiUsageStore;
@@ -169,6 +174,10 @@ export function createApp(deps: AppDeps = {}) {
   const resumesFor = deps.resumes ?? ((id: number) => pgResumeStore(db(), id));
   const connectionsFor = deps.connections ?? ((id: number) => pgConnectionStore(db(), id));
   const profileFor = deps.profile ?? ((id: number) => pgProfileStore(db(), id));
+  const inboxFor = deps.inbox ?? ((id: number) => pgInboxStore(db(), id));
+  let boxPromise: Promise<SecretBox> | null = null;
+  const box = deps.secretBox ?? (() => (boxPromise ??= loadSecretBox()));
+  const google = deps.google === undefined ? googleConfig() : deps.google;
   const users = deps.users ?? pgUserStore(db());
   const currentUser = deps.currentUser ?? sessionUser(users);
   const aiUsage = deps.aiUsage ?? pgAiUsageStore(db());
@@ -194,7 +203,7 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   // Signing in and out works without an account; everything after this line needs one.
-  app.use("/api/auth", authRouter({ users, currentUser, google: deps.google === undefined ? googleConfig() : deps.google, fetchFn: deps.fetchFn }));
+  app.use("/api/auth", authRouter({ users, currentUser, google, fetchFn: deps.fetchFn }));
   app.use("/api", requireUser(currentUser));
 
   // The resume used when you apply: the version tailored for that job, or else a copy of your
@@ -212,6 +221,17 @@ export function createApp(deps: AppDeps = {}) {
   // Changing your active resume clears your cached matches, so the next load re-scores against it.
   app.use("/api/resumes", forUser((u) => resumesRouter(resumesFor(u.id), async () => clearFor(u.id))));
   app.use("/api/profile", forUser((u) => profileRouter(profileFor(u.id))));
+  // Gmail inbox. Sorting unclear emails with AI counts as one AI use per check, within the daily limit.
+  app.use("/api", forUser((u) => inboxRouter({
+    user: u,
+    inbox: inboxFor(u.id),
+    applications: applicationsFor(u.id),
+    google,
+    box,
+    chat: (deps.chat ?? liveChat)(),
+    allowAI: async () => aiLimits.unlimited.has(u.email) || (await aiUsage.increment(u.id, "inbox")) <= aiLimits.perDay,
+    fetchFn: deps.fetchFn,
+  })));
 
   // GET /api/jobs-by-url?url=... -> the job on that page, and its match label if it's on today's list.
   // Used by the extension's side panel. Unknown pages still return a guessed company name.

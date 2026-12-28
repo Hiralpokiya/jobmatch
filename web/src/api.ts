@@ -1,4 +1,4 @@
-import type { Application, ConfirmedSkill, Connection, JobFull, Profile, FilterOptions, JobsPage, KeywordReport, TailorResult, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status } from "./types";
+import type { Application, ConfirmedSkill, Connection, JobFull, Profile, FilterOptions, JobsPage, KeywordReport, TailorResult, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status, InboxResponse, SyncResult } from "./types";
 
 // Calls our Express API. "/api/..." is forwarded to port 4000 by Vite (see vite.config.ts).
 // Your filter choices as URL params: ?levels=entry,mid&countries=United States&posted=168 ...
@@ -207,3 +207,12 @@ export async function saveProfile(profile: Profile): Promise<Profile> {
   });
   return json(res);
 }
+
+// ---- Inbox (Gmail, read-only) ----
+
+export const fetchInbox = async (): Promise<InboxResponse> => json(await fetch("/api/inbox"));
+export const syncInbox = async (): Promise<SyncResult> => json(await fetch("/api/inbox/sync", { method: "POST" }));
+export const markEmailRead = async (id: number): Promise<void> => { await json(await fetch(`/api/inbox/${id}/read`, { method: "POST" })); };
+export const markAllEmailsRead = async (): Promise<void> => { await json(await fetch("/api/inbox/read-all", { method: "POST" })); };
+export const undoEmailChange = async (id: number): Promise<{ application: Application }> => json(await fetch(`/api/inbox/${id}/undo`, { method: "POST" }));
+export const disconnectGmail = async (): Promise<void> => { await json(await fetch("/api/gmail", { method: "DELETE" })); };

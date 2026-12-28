@@ -5,7 +5,7 @@ import type { NextFunction, Request, Response } from "express";
 import type pg from "pg";
 import type { User } from "./auth.js";
 
-export type AiKind = "tailor" | "answers";
+export type AiKind = "tailor" | "answers" | "inbox";
 
 export interface AiUsageStore {
   // Adds one use and returns the new count for today. Done in one statement, so two

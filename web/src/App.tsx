@@ -15,6 +15,7 @@ import { JobCard } from "./components/JobCard";
 import { JobPage } from "./components/JobPage";
 import { ApplyDialog } from "./components/ApplyDialog";
 import { ProfilePage } from "./components/ProfilePage";
+import { InboxPage } from "./components/InboxPage";
 import type { AuthUser } from "./components/AuthGate";
 
 // "/jobs/greenhouse%3A123" -> "greenhouse:123"
@@ -76,7 +77,9 @@ export default function App({ user, onSignOut }: AppProps) {
   const [openJobId, setOpenJobId] = useState<string | null>(jobIdFromUrl);
   const [applyFor, setApplyFor] = useState<Match | null>(null); // the "Tailor first?" pop-up
   // The extension's "Edit profile" link opens /profile directly.
-  const [page, setPage] = useState<Page>(() => (window.location.pathname === "/profile" ? "profile" : "matches"));
+  // Pages with their own address, so a refresh (or Google sending you back to /inbox) opens the right one.
+  const PATHS: Partial<Record<Page, string>> = { profile: "/profile", inbox: "/inbox" };
+  const [page, setPage] = useState<Page>(() => (Object.entries(PATHS).find(([, path]) => path === window.location.pathname)?.[0] as Page) ?? "matches");
   const [view, setView] = useState<FunnelView>("shortlist"); // which funnel card's jobs to show
   const [filters, setFilters] = useState<FilterOptions>(DEFAULT_FILTERS); // level dropdown + pills
   const [sort, setSort] = useState<Sort>("strongNew");
@@ -182,7 +185,7 @@ export default function App({ user, onSignOut }: AppProps) {
 
   return (
     <div className="layout">
-      <Sidebar user={user} onSignOut={import.meta.env.VITE_DEMO === "true" ? undefined : onSignOut} matchCount={data?.funnel.eligible ?? 0} page={page} onNavigate={(p) => { setPage(p); setOpenJobId(null); window.history.pushState(null, "", p === "profile" ? "/profile" : "/"); }} />
+      <Sidebar user={user} onSignOut={import.meta.env.VITE_DEMO === "true" ? undefined : onSignOut} matchCount={data?.funnel.eligible ?? 0} page={page} onNavigate={(p) => { setPage(p); setOpenJobId(null); window.history.pushState(null, "", PATHS[p] ?? "/"); }} />
       <main className="main">
         {import.meta.env.VITE_DEMO === "true" && (
           <div className="demo-banner" role="note">
@@ -211,6 +214,8 @@ export default function App({ user, onSignOut }: AppProps) {
             {/* When the active resume changes, the next Matches load re-scores (the server clears its cache). */}
             <ResumesPage onActiveChanged={() => setData(null)} />
           </>
+        ) : page === "inbox" ? (
+          <InboxPage />
         ) : page === "applications" ? (
           <ApplicationsBoard />
         ) : openJobId && openMatch ? (
