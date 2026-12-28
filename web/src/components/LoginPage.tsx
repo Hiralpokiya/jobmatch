@@ -9,10 +9,15 @@ interface Props {
 
 type Mode = "signin" | "signup";
 
+// The last email you signed in with, so signing back in after Sign out is one step.
+// Only the email is remembered (never the password; your browser's password manager handles that).
+const LAST_EMAIL = "jobmatch.lastEmail";
+const lastEmail = () => { try { return localStorage.getItem(LAST_EMAIL) ?? ""; } catch { return ""; } };
+
 export function LoginPage({ google, onSignedIn }: Props) {
   const [mode, setMode] = useState<Mode>("signin");
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(lastEmail);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   // Google sends you back to /login?error=... if something went wrong there.
@@ -30,6 +35,7 @@ export function LoginPage({ google, onSignedIn }: Props) {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? `Server returned ${res.status}`);
+      try { localStorage.setItem(LAST_EMAIL, body.user.email); } catch { /* private mode: skip */ }
       onSignedIn(body.user);
     } catch (err) {
       setError(err instanceof Error && err.message !== "Failed to fetch" ? err.message : "Can't reach the server. Is it running? (cd server && npm run dev)");
@@ -56,9 +62,6 @@ export function LoginPage({ google, onSignedIn }: Props) {
           JobMatch
         </div>
         <h1>{mode === "signin" ? "Sign in" : "Create your account"}</h1>
-        <p className="muted">
-          {mode === "signin" ? "Your resumes, applications and autofill answers are private to your account." : "Free. Your data is only visible to you."}
-        </p>
 
         {google && (
           <>
@@ -84,7 +87,7 @@ export function LoginPage({ google, onSignedIn }: Props) {
           )}
           <label className="field">
             Email
-            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoFocus={!email} />
           </label>
           <label className="field">
             Password
@@ -95,6 +98,7 @@ export function LoginPage({ google, onSignedIn }: Props) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete={mode === "signin" ? "current-password" : "new-password"}
+              autoFocus={!!email && mode === "signin"}
             />
             {mode === "signup" && <span className="muted auth-hint">At least 8 characters.</span>}
           </label>

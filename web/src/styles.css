@@ -578,3 +578,15 @@ button.chip-toggle:hover:not(:disabled) { border-color: var(--accent); }
   .sidebar-user { border-top: none; padding-top: 0; }
 }
 .nav .sidebar-user .btn { justify-content: center; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 10px; font-size: 13px; border: 1px solid #d6d6d0; background: var(--surface); color: var(--ink); font-weight: 500; }
+
+/* Account menu (top right) */
+.topbar { display: flex; justify-content: flex-end; margin-bottom: -12px; }
+.account { position: relative; }
+.account-button { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 10px 4px 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font-size: 14px; font-weight: 500; }
+.account-button:hover { background: var(--bg); }
+.account-avatar { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; font-weight: 700; font-size: 13px; }
+.account-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 220px; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 14px; display: flex; flex-direction: column; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.08); }
+.account-who { display: flex; flex-direction: column; gap: 2px; font-size: 14px; overflow-wrap: anywhere; }
+.account-who .muted { font-size: 13px; }
+@media (max-width: 600px) { .account-name { display: none; } .account-button { padding-right: 8px; } }

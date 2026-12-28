@@ -1,19 +1,16 @@
 // Left navigation. Clicking a page tells App which page to show.
 // On phones and small tablets it becomes a slim top bar with a menu button (see styles.css).
 import { useState } from "react";
-import type { AuthUser } from "./AuthGate";
 export type Page = "matches" | "applications" | "resumes" | "profile";
 
 interface Props {
-  user: AuthUser;
-  onSignOut?: () => Promise<void>; // not shown in the public demo
   matchCount: number;
   companies: number;
   page: Page;
   onNavigate: (page: Page) => void;
 }
 
-export function Sidebar({ user, onSignOut, matchCount, companies, page, onNavigate: navigate }: Props) {
+export function Sidebar({ matchCount, companies, page, onNavigate: navigate }: Props) {
   const [open, setOpen] = useState(false); // mobile menu
   const onNavigate = (p: Page) => {
     setOpen(false);
@@ -49,17 +46,6 @@ export function Sidebar({ user, onSignOut, matchCount, companies, page, onNaviga
         <button type="button" className={page === "profile" ? "active" : ""} aria-current={page === "profile" ? "page" : undefined} onClick={() => onNavigate("profile")}>
           Profile &amp; autofill
         </button>
-        <div className="sidebar-user">
-          <span className="who" title={user.email}>
-            <b>{user.name || user.email}</b>
-            {user.name && <span className="muted">{user.email}</span>}
-          </span>
-          {onSignOut && (
-            <button type="button" className="btn btn-small" onClick={() => void onSignOut()}>
-              Sign out
-            </button>
-          )}
-        </div>
       </div>
       <div className="sidebar-note">
         Sources: Greenhouse, Lever, Ashby, SmartRecruiters and Workable job boards, plus Adzuna search. {companies} companies tracked.
