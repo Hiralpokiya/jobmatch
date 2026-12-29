@@ -17,7 +17,7 @@ import express, { type Router } from "express";
 import { collect, summarizeErrors, type Company, type Keep } from "./collect.js";
 import { atsFromUrl, discoverBoards, fetchList, openEntries, toJobs, type ListSource, type SimplifyEntry } from "./sources/simplify.js";
 import { roleOf } from "./roles.js";
-import { buildMatches, optionsKey, parseFilterOptions, parseSort, sortMatches, DEFAULT_OPTIONS, type FilterOptions, type MatchesResponse, type Stage } from "./matches.js";
+import { buildMatches, optionsKey, parseFilterOptions, parseSort, sortMatches, DEFAULT_OPTIONS, type FilterOptions, type Match, type MatchesResponse, type Stage } from "./matches.js";
 import type { Job } from "./models.js";
 import { embedKey, knownVectorsByKey, openAIEmbed, pgEmbedCache, warmVectors } from "./embeddings.js";
 import { rankMatches } from "./rank.js";
@@ -49,6 +49,7 @@ import { inboxRouter } from "./inboxRoutes.js";
 import { cleanFilters, pgSettingsStore, settingsRouter, type SettingsStore } from "./settings.js";
 import { makePrep, pgPrepStore, type PrepStore } from "./prep.js";
 import { workHistoryFromResume } from "./workHistory.js";
+import { autoApplicable, linkResolver, noLinks, pgLinkStore, type LinkResolver } from "./applyLinks.js";
 import { gradeAnswer, makeQuestions, type Difficulty, type PracticeTarget, type QuestionKind } from "./interview.js";
 import { cachedSkills } from "./keywords.js";
 import { isDue, isTimeZone, pgDigestStore, pickNew, renderDigest, resendSender, type DigestStore, type SendEmail } from "./digest.js";
@@ -393,6 +394,7 @@ export async function activeResumeText(store: ResumeStore): Promise<string | nul
 // Everything the app needs. All optional: the real server uses Postgres, OpenAI and the job boards;
 // tests pass small fakes. Per-person stores are functions of the user id, so every query is scoped to that person.
 export interface AppDeps {
+  links?: LinkResolver;         // finds the company link behind Adzuna links (none in tests)
   load?: Loader;
   score?: Scorer;
   applications?: (userId: number) => ApplicationsStore;
@@ -437,6 +439,7 @@ export function createApp(deps: AppDeps = {}) {
   const currentUser = deps.currentUser ?? sessionUser(users);
   const aiUsage = deps.aiUsage ?? pgAiUsageStore(db());
   const aiLimits = deps.aiLimits ?? aiLimitConfig();
+  const links = deps.links ?? (process.env.VITEST ? noLinks : linkResolver(pgLinkStore(db())));
 
   const app = express();
   // Behind a hosting proxy (Render), trust its X-Forwarded-* headers so req.secure (Secure cookies)
@@ -782,14 +785,20 @@ export function createApp(deps: AppDeps = {}) {
       ]);
       // Jobs you already applied to don't take up space here (they're on the Applications page).
       const applied = appliedMatcher(apps, jobUrlKey);
-      const matches = all.filter((m) => !applied(m));
-      const hiddenApplied = all.length - matches.length;
+      const notApplied = all.filter((m) => !applied(m));
+      const hiddenApplied = all.length - notApplied.length;
+      // Adzuna links lead through Adzuna first: swap in the company's own link where it's known.
+      const linkOf = (m: Match) => m.postings?.[0]?.url ?? m.url;
+      const { direct, pending: pendingLinks } = await links.lookup(notApplied.map(linkOf), 4000).catch(() => ({ direct: new Map<string, string>(), pending: 0 }));
+      const withLinks = notApplied.map((m) => (direct.has(linkOf(m)) ? { ...m, directUrl: direct.get(linkOf(m))! } : m));
+      // ?autoReady=1: only jobs auto-apply can fill and submit (the company's own application form).
+      const matches = req.query.autoReady === "1" ? withLinks.filter((m) => autoApplicable(m.directUrl ?? linkOf(m))) : withLinks;
       // One page of jobs (?page=1&pageSize=10&sort=strongNew), sorted on the server. Without pageSize: all of them.
       const sorted = sortMatches(matches, parseSort(req.query.sort));
       const size = Math.min(100, Math.max(1, Number.parseInt(String(req.query.pageSize ?? ""), 10) || sorted.length || 1));
       const pages = Math.max(1, Math.ceil(sorted.length / size));
       const page = Math.min(pages, Math.max(1, Number.parseInt(String(req.query.page ?? "1"), 10) || 1));
-      res.json({ ...data, matches: sorted.slice((page - 1) * size, page * size), total: sorted.length, page, pageSize: size, hiddenApplied });
+      res.json({ ...data, matches: sorted.slice((page - 1) * size, page * size), total: sorted.length, page, pageSize: size, hiddenApplied, pendingLinks });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }

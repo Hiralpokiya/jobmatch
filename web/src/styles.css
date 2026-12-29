@@ -993,3 +993,8 @@ a.app-resume:hover { text-decoration: underline; }
 .work-current { display: flex !important; flex-direction: row !important; align-items: center; gap: 6px; align-self: end; }
 .work-row-tools { display: flex; gap: 12px; justify-content: flex-end; margin-top: 6px; font-size: 13px; }
 .work-row-tools .danger { color: #b42318; }
+
+/* Auto-apply ready only toggle, warning note */
+.auto-only { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #3f4249; cursor: pointer; margin-left: auto; margin-right: 12px; }
+.auto-only input { accent-color: #3451b2; }
+.result.warn { background: #fef6e7; color: #7a4b00; border: 1px solid #f5d9a8; }

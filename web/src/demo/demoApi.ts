@@ -1,3 +1,4 @@
+import { autoApplicable } from "../extension";
 // Public demo mode (VITE_DEMO=true): answers every /api/... request inside the browser
 // from a snapshot of real public job postings and a fictional resume. No server, no database,
 // no OpenAI. Anything a visitor changes lives in memory and resets on refresh.
@@ -210,7 +211,7 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
     const rank = { strong: 0, good: 1, possible: 2 } as const;
     const time = (m: Match) => (m.postedAt ? new Date(m.postedAt).getTime() : -Infinity);
     const sort = q.get("sort");
-    const all = filtered(f);
+    const all = q.get("autoReady") === "1" ? filtered(f).filter((m) => autoApplicable(m.postings?.[0]?.url ?? m.url)) : filtered(f);
     const list = sort === "fit" ? all : [...all].sort((a, b) => (sort === "newest" ? 0 : (a.fit ? rank[a.fit] : 3) - (b.fit ? rank[b.fit] : 3)) || time(b) - time(a));
     const size = Math.min(100, Math.max(1, Number(q.get("pageSize")) || list.length || 1));
     const pages = Math.max(1, Math.ceil(list.length / size));

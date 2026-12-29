@@ -11,6 +11,7 @@ export interface Match {
   postings: { location: string; url: string }[]; // apply link per city
   remote: boolean;
   url: string;
+  directUrl?: string; // the company's own posting, when url goes through Adzuna first
   postedAt: string | null;
   reasons: string[];
   level: "internship" | "entry" | "mid" | "experienced";
@@ -41,6 +42,7 @@ export interface MatchesResponse {
   pendingScores?: number;  // jobs still being scored in the background
   collecting?: boolean; // a collection is running on the server; the page checks back
   hiddenApplied?: number; // jobs left out because you already applied to them
+  pendingLinks?: number;  // Adzuna links still being followed to the company's posting
 }
 
 export type Sort = "fit" | "strongNew" | "newest";

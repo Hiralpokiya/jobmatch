@@ -48,7 +48,8 @@ function ask(type: Ask, jobs?: unknown[], extra: Record<string, unknown> = {}): 
 export const extensionStatus = () => ask("status");
 
 // The address to apply at: the first city's posting, else the job's own link.
-export const applyUrl = (m: Match) => m.postings?.[0]?.url ?? m.url;
+// The company's own link when known (Adzuna links lead through Adzuna first), else the posting's link.
+export const applyUrl = (m: Match) => m.directUrl ?? m.postings?.[0]?.url ?? m.url;
 
 // Opens the jobs one after another in new tabs; the extension fills each and shows its bar.
 export function applyWithExtension(matches: Match[]) {

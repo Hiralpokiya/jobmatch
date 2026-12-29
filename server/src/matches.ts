@@ -54,6 +54,7 @@ export interface Match {
   postings: { location: string; url: string }[]; // one per city, each with its own apply link
   remote: boolean;
   url: string;
+  directUrl?: string;    // the company's own posting, when url goes through Adzuna first
   postedAt: string | null;
   reasons: string[];
   level: Level;          // internship / entry / mid / experienced
