@@ -7,6 +7,7 @@ import { Sidebar, type Page } from "./components/Sidebar";
 import { ApplicationsBoard } from "./components/ApplicationsBoard";
 import { ApplyCheck } from "./components/ApplyCheck";
 import { ResumesPage } from "./components/ResumesPage";
+import { TailorPage } from "./components/TailorPage";
 import { Pagination } from "./components/Pagination";
 import { Filters } from "./components/Filters";
 import { MatchTools } from "./components/MatchTools";
@@ -41,7 +42,7 @@ export default function App({ user, onSignOut }: AppProps) {
   const [applyFor, setApplyFor] = useState<Match | null>(null); // the "Tailor first?" pop-up
   // The extension's "Edit profile" link opens /profile directly.
   // Pages with their own address, so a refresh (or Google sending you back to /inbox) opens the right one.
-  const PATHS: Partial<Record<Page, string>> = { profile: "/profile", inbox: "/inbox" };
+  const PATHS: Partial<Record<Page, string>> = { profile: "/profile", inbox: "/inbox", tailor: "/tailor" };
   const [page, setPage] = useState<Page>(() => (Object.entries(PATHS).find(([, path]) => path === window.location.pathname)?.[0] as Page) ?? "matches");
   const [filters, setFilters] = useState<FilterOptions>(DEFAULT_FILTERS); // starts with every filter on "Any"
   const [sort, setSort] = useState<Sort>("strongNew");
@@ -318,6 +319,16 @@ export default function App({ user, onSignOut }: AppProps) {
               </div>
             </header>
             <ProfilePage onRedoSetup={import.meta.env.VITE_DEMO === "true" ? undefined : () => void redoSetup()} />
+          </>
+        ) : page === "tailor" ? (
+          <>
+            <header className="header">
+              <div>
+                <h1>Tailor</h1>
+                <p>See every keyword a job asks for, add the ones you've really used, and get a version of your resume for that job.</p>
+              </div>
+            </header>
+            <TailorPage />
           </>
         ) : page === "resumes" ? (
           <>

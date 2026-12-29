@@ -26,7 +26,7 @@ export function ApplyDialog({ match, onClose, onGo }: Props) {
     onGo({ ...match, url: p?.url ?? match.url, location: p?.location ?? match.location });
   };
 
-  if (step === "tailor") return <TailorDialog match={match} onClose={onClose} onContinue={go} />;
+  if (step === "tailor") return <TailorDialog target={match} onClose={onClose} onContinue={go} />;
 
   return (
     <dialog ref={ref} className="modal" aria-labelledby="apply-title" onCancel={onClose}>

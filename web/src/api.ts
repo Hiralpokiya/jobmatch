@@ -278,3 +278,18 @@ export async function fetchPrep(applicationId: number): Promise<Prep | null> {
 export async function makePrep(applicationId: number): Promise<Prep> {
   return json(await fetch(`/api/applications/${applicationId}/prep`, { method: "POST" }));
 }
+
+// Tailoring for a job JobMatch collected (id) or one you pasted (description).
+export interface TailorTarget { id?: string; title: string; company: string; description?: string }
+export async function fetchKeywordsFor(t: TailorTarget): Promise<KeywordReport & { ai?: boolean }> {
+  if (t.id) return fetchKeywords(t.id);
+  return json(await fetch("/api/tailor/keywords", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: t.title, company: t.company, description: t.description }) }));
+}
+export async function tailorFor(t: TailorTarget, confirmed: ConfirmedSkill[]): Promise<TailorResult> {
+  if (t.id) return tailorJob(t.id, confirmed);
+  return json(await fetch("/api/tailor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: t.title, company: t.company, description: t.description, confirmed }) }));
+}
+// Versions tailored for a job (hidden from the Resumes page)
+export async function fetchTailoredResumes(): Promise<ResumeSummary[]> {
+  return json(await fetch("/api/resumes?tailored=1"));
+}

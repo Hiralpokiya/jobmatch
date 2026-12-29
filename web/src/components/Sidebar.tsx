@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { AuthUser } from "./AuthGate";
 import { AccountMenu } from "./AccountMenu";
-export type Page = "matches" | "applications" | "inbox" | "resumes" | "profile";
+export type Page = "matches" | "applications" | "inbox" | "tailor" | "resumes" | "profile";
 
 interface Props {
   user: AuthUser;
@@ -46,6 +46,9 @@ export function Sidebar({ user, onSignOut, unreadEmails = 0, matchCount, page, o
         </button>
         <button type="button" className={page === "inbox" ? "active" : ""} aria-current={page === "inbox" ? "page" : undefined} onClick={() => onNavigate("inbox")}>
           Inbox {unreadEmails > 0 && <span className="nav-badge" aria-label={`${unreadEmails} unread`}>{unreadEmails}</span>}
+        </button>
+        <button type="button" className={page === "tailor" ? "active" : ""} aria-current={page === "tailor" ? "page" : undefined} onClick={() => onNavigate("tailor")}>
+          Tailor
         </button>
         <button type="button" className={page === "resumes" ? "active" : ""} aria-current={page === "resumes" ? "page" : undefined} onClick={() => onNavigate("resumes")}>
           Resumes

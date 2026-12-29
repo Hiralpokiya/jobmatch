@@ -54,7 +54,7 @@ export function ResumeMatch({ match, onReport }: Props) {
       <button type="button" className="btn" onClick={() => setTailoring(true)} disabled={!!error}>
         Tailor my resume for this job
       </button>
-      {tailoring && <TailorDialog match={match} onClose={() => setTailoring(false)} />}
+      {tailoring && <TailorDialog target={match} onClose={() => setTailoring(false)} />}
     </div>
   );
 }

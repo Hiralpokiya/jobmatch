@@ -2,12 +2,14 @@
 //   GET  /api/jobs/:id           -> one job with its full description (for the job page)
 //   GET  /api/jobs/:id/keywords  -> which of the job's skills are on your resume
 //   POST /api/jobs/:id/tailor    -> tailored resume text + flags to double-check
+//   POST /api/tailor/keywords    -> same keyword check for a pasted job { title, company, description }
+//   POST /api/tailor             -> tailor for a pasted job { title, company, description, confirmed }
 //   POST /api/answers            -> AI drafts for open questions { questions, jobId?, company?, title? }
 //   GET  /api/connections        -> how many LinkedIn connections are imported
 //   POST /api/connections        -> import LinkedIn's Connections.csv (replaces the old list)
 //   GET  /api/referrals?company= -> your connections at that company
 import express, { Router } from "express";
-import { keywordReport } from "./keywords.js";
+import { jobKeywords } from "./jobKeywords.js";
 import { minYearsRequired } from "./filters.js";
 import { tailorResume, type ChatFn } from "./tailor.js";
 import { parseConnectionsCsv, type ConnectionStore } from "./connections.js";
@@ -47,15 +49,31 @@ export function assistRouter({ lookupJob, chat, connections, activeResume }: Ass
     }
   });
 
+  // Keywords: the known tools list plus (with OpenAI) every other skill/method the description names.
+  const keywordsFor = (resume: string, job: { title: string; description: string }) => jobKeywords(resume, job, chat());
+  // Only keywords the job asks for and your resume doesn't show can be confirmed ("I've used this").
+  async function confirmedFrom(body: unknown, resume: string, job: { title: string; description: string }) {
+    const missing = new Set((await keywordsFor(resume, job)).missing);
+    const raw: unknown[] = Array.isArray((body as { confirmed?: unknown })?.confirmed) ? (body as { confirmed: unknown[] }).confirmed : [];
+    return raw
+      .filter((c): c is { skill: string; note?: unknown } => !!c && typeof (c as { skill?: unknown }).skill === "string" && missing.has((c as { skill: string }).skill))
+      .map((c) => ({ skill: c.skill, note: typeof c.note === "string" ? c.note.trim().slice(0, 300) : undefined }))
+      .slice(0, 25);
+  }
+  // A job pasted by you (not one JobMatch collected).
+  function pastedJob(body: unknown): { title: string; company: string; description: string } | null {
+    const b = (body ?? {}) as Record<string, unknown>;
+    const description = typeof b.description === "string" ? b.description.trim().slice(0, 20_000) : "";
+    if (description.length < 100) return null;
+    const text = (v: unknown, fallback: string) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : fallback);
+    return { title: text(b.title, "This job"), company: text(b.company, "the company"), description };
+  }
+
   router.get("/jobs/:id/keywords", async (req, res) => {
     try {
       const r = await jobAndResume(req.params.id);
       if (!r.ok) return void res.status(r.status).json({ error: r.error });
-      res.json({
-        ...keywordReport(r.resume, `${r.job.title}\n${r.job.description}`),
-        jobTitle: r.job.title,
-        minYears: minYearsRequired(r.job.description), // years the posting asks for, if it says
-      });
+      res.json({ ...(await keywordsFor(r.resume, r.job)), jobTitle: r.job.title, minYears: minYearsRequired(r.job.description) });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
@@ -67,16 +85,35 @@ export function assistRouter({ lookupJob, chat, connections, activeResume }: Ass
     try {
       const r = await jobAndResume(req.params.id);
       if (!r.ok) return void res.status(r.status).json({ error: r.error });
-      // Only skills the job actually asks for and you don't already list can be confirmed.
-      const missing = new Set(keywordReport(r.resume, `${r.job.title}\n${r.job.description}`).missing);
-      const raw: unknown[] = Array.isArray(req.body?.confirmed) ? req.body.confirmed : [];
-      const confirmed = raw
-        .filter((c): c is { skill: string; note?: unknown } => !!c && typeof (c as { skill?: unknown }).skill === "string" && missing.has((c as { skill: string }).skill))
-        .map((c) => ({ skill: c.skill, note: typeof c.note === "string" ? c.note.trim().slice(0, 300) : undefined }))
-        .slice(0, 20);
-      res.json(await tailorResume(r.resume, r.job, chatFn, confirmed));
+      res.json(await tailorResume(r.resume, r.job, chatFn, await confirmedFrom(req.body, r.resume, r.job)));
     } catch (err) {
       res.status(502).json({ error: (err as Error).message }); // 502 = the AI service failed, not us
+    }
+  });
+
+  router.post("/tailor/keywords", express.json({ limit: "200kb" }), async (req, res) => {
+    const job = pastedJob(req.body);
+    if (!job) return void res.status(400).json({ error: "Paste the job description (at least a few lines)." });
+    const resume = await readResume();
+    if (!resume) return void res.status(400).json({ error: "Pick a resume on the Resumes page first." });
+    try {
+      res.json({ ...(await keywordsFor(resume, job)), jobTitle: job.title, minYears: minYearsRequired(job.description) });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  router.post("/tailor", express.json({ limit: "200kb" }), async (req, res) => {
+    const chatFn = chat();
+    if (!chatFn) return void res.status(400).json({ error: "Add OPENAI_API_KEY to jobmatch/.env to tailor resumes." });
+    const job = pastedJob(req.body);
+    if (!job) return void res.status(400).json({ error: "Paste the job description (at least a few lines)." });
+    const resume = await readResume();
+    if (!resume) return void res.status(400).json({ error: "Pick a resume on the Resumes page first." });
+    try {
+      res.json(await tailorResume(resume, job, chatFn, await confirmedFrom(req.body, resume, job)));
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
     }
   });
 

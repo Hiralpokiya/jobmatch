@@ -48,7 +48,7 @@ async function call(app: ReturnType<typeof createApp>, method: string, path: str
 describe("resume match + tailoring routes", () => {
   it("keywords: matched and missing skills for a job", async () => {
     const res = await call(await setup(), "GET", `/api/jobs/${encodeURIComponent("greenhouse:42")}/keywords`);
-    expect(res.body).toEqual({ matched: ["TypeScript", "PostgreSQL"], missing: ["React"], coverage: 0.67, jobTitle: "Software Engineer", minYears: null });
+    expect(res.body).toEqual({ matched: ["TypeScript", "PostgreSQL"], missing: ["React"], coverage: 0.67, jobTitle: "Software Engineer", minYears: null, ai: false });
   });
 
   it("returns one job with its description", async () => {

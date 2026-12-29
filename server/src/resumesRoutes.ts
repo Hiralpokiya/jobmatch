@@ -46,7 +46,9 @@ export function resumesRouter(store: ResumeStore, onActiveChange: OnActiveChange
 
   router.get("/", async (_req, res) => {
     try {
-      res.json((await store.list()).filter((r) => !r.forJob));
+      // ?tailored=1: the versions tailored for a job (Tailor page); otherwise your own uploads.
+      const all = await store.list();
+      res.json(_req.query.tailored === "1" ? all.filter((r) => r.forJob) : all.filter((r) => !r.forJob));
     } catch (err) {
       fail(res, err);
     }

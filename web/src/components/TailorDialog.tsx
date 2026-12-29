@@ -2,14 +2,15 @@
 //   1. See your match   - score, job title, years, which of the job's keywords you have
 //   2. Choose keywords  - tick only the missing keywords you've really used (with an optional note)
 //   3. Review           - the AI rewrites using your resume + only what you confirmed; preview, edit, save, PDF
-import { useEffect, useRef, useState } from "react";
-import { fetchKeywords, fetchProfile, saveResumeText, tailorJob } from "../api";
+import { forwardRef, useEffect, useRef, useState, type ReactNode } from "react";
+import { fetchKeywordsFor, fetchProfile, saveResumeText, tailorFor, type TailorTarget } from "../api";
 import { printResume } from "../resumeFormat";
-import type { KeywordReport, Match, TailorResult } from "../types";
+import type { KeywordReport, TailorResult } from "../types";
 import { ResumePreview } from "./ResumePreview";
 
 interface Props {
-  match: Match;
+  target: TailorTarget;    // a JobMatch job (id) or a pasted job description
+  inline?: boolean;        // on the Tailor page instead of a pop-up
   onClose: () => void;
   onContinue?: () => void; // when opened from Apply: "Continue to apply"
 }
@@ -21,8 +22,9 @@ const STEPS = ["See your match", "Choose keywords", "Review your resume"];
 const score10 = (have: number, total: number) => (total ? Math.round((have / total) * 100) / 10 : 0);
 const scoreLabel = (s: number) => (s >= 7.5 ? "Strong" : s >= 5 ? "Fair" : "Needs work");
 
-export function TailorDialog({ match, onClose, onContinue }: Props) {
+export function TailorDialog({ target: match, inline, onClose, onContinue }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
+  const jobKey = match.id ?? `${match.title}|${match.company}|${match.description?.length ?? 0}`;
   const [step, setStep] = useState<Step>(1);
   const [report, setReport] = useState<KeywordReport | null>(null);
   const [myYears, setMyYears] = useState<string>("");
@@ -37,10 +39,10 @@ export function TailorDialog({ match, onClose, onContinue }: Props) {
   const [view, setView] = useState<"preview" | "edit">("preview");
 
   useEffect(() => {
-    ref.current?.showModal();
-    fetchKeywords(match.id).then(setReport).catch((err) => setError((err as Error).message));
+    if (!inline) ref.current?.showModal();
+    fetchKeywordsFor(match).then(setReport).catch((err) => setError((err as Error).message));
     fetchProfile().then((p) => { setMyYears(p.yearsExperience ?? ""); setMyTitle(p.currentTitle ?? ""); }).catch(() => {});
-  }, [match.id]);
+  }, [jobKey]);
 
   const total = report ? report.matched.length + report.missing.length : 0;
   const confirmed = Object.entries(picked).filter(([, note]) => note !== undefined).map(([skill, note]) => ({ skill, note: note || undefined }));
@@ -53,7 +55,7 @@ export function TailorDialog({ match, onClose, onContinue }: Props) {
     setError(null);
     setMessage(null);
     try {
-      const r = await tailorJob(match.id, confirmed);
+      const r = await tailorFor(match, confirmed);
       setResult(r);
       setText(r.text);
       setSavedText(null);
@@ -70,7 +72,8 @@ export function TailorDialog({ match, onClose, onContinue }: Props) {
     setSaving(true);
     setMessage(null);
     try {
-      await saveResumeText(versionName, text, match.id);
+      // A pasted job has no JobMatch id: its versions are kept under "manual:" + the job's name.
+      await saveResumeText(versionName, text, match.id ?? `manual:${versionName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`);
       setSavedText(text);
       setMessage(`Saved for this job. It shows on this application in Applications, and the autofill extension attaches it.`);
       return true;
@@ -108,13 +111,13 @@ export function TailorDialog({ match, onClose, onContinue }: Props) {
   const yearsOk = report?.minYears == null || (myYears !== "" && Number(myYears) >= report.minYears);
 
   return (
-    <dialog ref={ref} className="modal modal-wide" aria-labelledby="tailor-title" onCancel={onClose}>
+    <Wrap inline={inline} ref={ref} onCancel={onClose}>
       <div className="modal-head">
         <div>
           <h2 id="tailor-title">Tailor your resume</h2>
           <p className="muted">{match.title} · {match.company}</p>
         </div>
-        <button type="button" className="btn btn-small" onClick={onClose}>Close</button>
+        <button type="button" className="btn btn-small" onClick={onClose}>{inline ? "← Change job" : "Close"}</button>
       </div>
 
       <ol className="stepper" aria-label="Steps">
@@ -261,6 +264,13 @@ export function TailorDialog({ match, onClose, onContinue }: Props) {
           {message && <p className="muted assist-note" role="status">{message}</p>}
         </>
       )}
-    </dialog>
+    </Wrap>
   );
 }
+
+// A pop-up (<dialog>) normally; a plain section on the Tailor page.
+const Wrap = forwardRef<HTMLDialogElement, { inline?: boolean; onCancel: () => void; children: ReactNode }>(function Wrap({ inline, onCancel, children }, ref) {
+  return inline
+    ? <section className="tailor-inline" aria-labelledby="tailor-title">{children}</section>
+    : <dialog ref={ref} className="modal modal-wide" aria-labelledby="tailor-title" onCancel={onCancel}>{children}</dialog>;
+});

@@ -24,6 +24,7 @@ const skillsIn = (text: string) => PATTERNS.filter(([, re]) => re.test(text)).ma
 
 // Same idea as the server: share of the job's skills on the resume, labels by position in the list,
 // and never "Strong" when the job names 4+ tools and fewer than half are on the resume.
+const DEMO_KEYWORDS = ["React", "TypeScript", "JavaScript", "Node.js", "Python", "Java", "Go", "SQL", "PostgreSQL", "MySQL", "MongoDB", "Redis", "AWS", "GCP", "Azure", "Docker", "Kubernetes", "Terraform", "GraphQL", "REST", "Kafka", "Spark", "Airflow", "dbt", "Snowflake", "CI/CD", "Microservices", "Git", "Agile", "Tableau", "Machine Learning", "Data Modeling", "ETL", "Unit Testing"];
 const demoPreps = new Set<number>(); // demo: preps "made" in this visit
 
 function rescore(resumeText: string) {
@@ -225,6 +226,21 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
       (!term || `${r.company} ${r.title} ${r.location} ${r.reasons.join(" ")}`.toLowerCase().includes(term)));
     return ok({ total: rows.length, page, pageSize: 50, counts: data.allCounts, jobs: rows.slice((page - 1) * 50, page * 50) });
   }
+  // Tailor page, pasted job: keywords from a fixed list in the demo (the real server also asks the AI for every other term).
+  if (p === "/api/tailor/keywords" || p === "/api/tailor") {
+    const desc = String((body as { description?: string })?.description ?? "");
+    if (desc.trim().length < 100) return fail(400, "Paste the job description (at least a few lines).");
+    const has = (text: string, k: string) => new RegExp(`(^|[^a-z0-9])${k.toLowerCase().replace(/[.+/]/g, "\\$&")}([^a-z0-9]|$)`, "i").test(text);
+    const wanted = DEMO_KEYWORDS.filter((k) => has(desc, k));
+    const resume = activeText();
+    const kw = { matched: wanted.filter((k) => has(resume, k)), missing: wanted.filter((k) => !has(resume, k)) };
+    if (p === "/api/tailor/keywords") return ok({ ...kw, coverage: wanted.length ? kw.matched.length / wanted.length : 0, jobTitle: (body as { title?: string })?.title ?? "This job", minYears: null, ai: false });
+    await new Promise((r) => setTimeout(r, 900));
+    const extra = (((body as { confirmed?: { skill: string }[] })?.confirmed) ?? []).map((c) => c.skill).filter((x) => kw.missing.includes(x));
+    const text = extra.length ? `${resume}\nAdditional skills: ${extra.join(", ")}` : resume;
+    const total = wanted.length;
+    return ok({ text, flags: [], report: { ...kw, coverage: total ? kw.matched.length / total : 0 }, reportAfter: { matched: [...kw.matched, ...extra], missing: kw.missing.filter((x) => !extra.includes(x)), coverage: total ? (kw.matched.length + extra.length) / total : 0 } });
+  }
   const jobMatch = p.match(/^\/api\/jobs\/([^/]+)(\/keywords|\/tailor)?$/);
   if (jobMatch) {
     const id = decodeURIComponent(jobMatch[1]);
@@ -246,6 +262,7 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
     const a = resumes.find((r) => r.isActive);
     return ok({ hasResume: !!a, filename: a ? `${a.name} (${a.filename ?? "edited text"})` : null, characters: a?.content.length ?? 0, uploadedAt: a?.updatedAt ?? null });
   }
+  if (p === "/api/resumes" && method === "GET" && url.searchParams.get("tailored") === "1") return ok(resumes.filter((r) => r.forJob).map(summary));
   if (p === "/api/resumes" && method === "GET") return ok(resumes.filter((r) => !r.forJob).map(summary)); // job versions show with applications
   if (p === "/api/resumes" && method === "POST") {
     const file = body as Blob | null;
