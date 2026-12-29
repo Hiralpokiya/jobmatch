@@ -1,4 +1,4 @@
-import type { Application, ConfirmedSkill, Connection, JobFull, Profile, FilterOptions, JobsPage, KeywordReport, TailorResult, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status, InboxResponse, SyncResult, Sort, Prep } from "./types";
+import type { Application, ConfirmedSkill, Connection, JobFull, Profile, FilterOptions, JobsPage, KeywordReport, TailorResult, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status, InboxResponse, SyncResult, Sort, Prep, PracticeQuestion, PracticeContext, AnswerFeedback } from "./types";
 
 // Calls our Express API. "/api/..." is forwarded to port 4000 by Vite (see vite.config.ts).
 // Your filter choices as URL params: ?levels=entry,mid&countries=United States&posted=168 ...
@@ -292,4 +292,18 @@ export async function tailorFor(t: TailorTarget, confirmed: ConfirmedSkill[]): P
 // Versions tailored for a job (hidden from the Resumes page)
 export async function fetchTailoredResumes(): Promise<ResumeSummary[]> {
   return json(await fetch("/api/resumes?tailored=1"));
+}
+
+// Interview practice. What to practise for: a job ({ jobId }), a pasted one ({ title, company, description }),
+// a role ({ title }), or skills ({ skills }).
+export interface PracticeFor { jobId?: string; title?: string; company?: string; description?: string; skills?: string[] }
+const postJson = async <T,>(url: string, body: unknown): Promise<T> =>
+  json(await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+export const practiceQuestions = (what: PracticeFor, opts: { kind?: string; count?: number; difficulty?: string }) =>
+  postJson<{ questions: PracticeQuestion[]; context: PracticeContext }>("/api/interview/questions", { ...what, ...opts });
+export const gradePractice = (question: string, answer: string, context: PracticeContext) =>
+  postJson<AnswerFeedback>("/api/interview/grade", { question, answer, context });
+export const prepForJob = (what: PracticeFor) => postJson<Prep>("/api/interview/prep", what);
+export async function resumeSkills(): Promise<string[]> {
+  return (await json<{ resume: string[] }>(await fetch("/api/interview/skills"))).resume;
 }

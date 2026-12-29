@@ -7,7 +7,7 @@ import { Sidebar, type Page } from "./components/Sidebar";
 import { ApplicationsBoard } from "./components/ApplicationsBoard";
 import { ApplyCheck } from "./components/ApplyCheck";
 import { ResumesPage } from "./components/ResumesPage";
-import { TailorPage } from "./components/TailorPage";
+import { InterviewPage } from "./components/InterviewPage";
 import { Pagination } from "./components/Pagination";
 import { Filters } from "./components/Filters";
 import { MatchTools } from "./components/MatchTools";
@@ -42,7 +42,7 @@ export default function App({ user, onSignOut }: AppProps) {
   const [applyFor, setApplyFor] = useState<Match | null>(null); // the "Tailor first?" pop-up
   // The extension's "Edit profile" link opens /profile directly.
   // Pages with their own address, so a refresh (or Google sending you back to /inbox) opens the right one.
-  const PATHS: Partial<Record<Page, string>> = { profile: "/profile", inbox: "/inbox", tailor: "/tailor" };
+  const PATHS: Partial<Record<Page, string>> = { profile: "/profile", inbox: "/inbox", interview: "/interview" };
   const [page, setPage] = useState<Page>(() => (Object.entries(PATHS).find(([, path]) => path === window.location.pathname)?.[0] as Page) ?? "matches");
   const [filters, setFilters] = useState<FilterOptions>(DEFAULT_FILTERS); // starts with every filter on "Any"
   const [sort, setSort] = useState<Sort>("strongNew");
@@ -320,15 +320,15 @@ export default function App({ user, onSignOut }: AppProps) {
             </header>
             <ProfilePage onRedoSetup={import.meta.env.VITE_DEMO === "true" ? undefined : () => void redoSetup()} />
           </>
-        ) : page === "tailor" ? (
+        ) : page === "interview" ? (
           <>
             <header className="header">
               <div>
-                <h1>Tailor</h1>
-                <p>See every keyword a job asks for, add the ones you've really used, and get a version of your resume for that job.</p>
+                <h1>Interview</h1>
+                <p>Practise any time: mock interviews for a job or role, skill drills with feedback, and prep sheets.</p>
               </div>
             </header>
-            <TailorPage />
+            <InterviewPage />
           </>
         ) : page === "resumes" ? (
           <>
@@ -350,7 +350,7 @@ export default function App({ user, onSignOut }: AppProps) {
         ) : page === "applications" ? (
           <ApplicationsBoard key={prepId ?? "board"} prepId={prepId} onPrepClosed={() => setPrepId(null)} />
         ) : openJobId && openMatch ? (
-          <JobPage match={openMatch} onBack={() => openJob(null)} onApply={quickApply} onTailor={setApplyFor} message={applyMsg} />
+          <JobPage match={openMatch} onBack={() => openJob(null)} onApply={setApplyFor} message={applyMsg} />
         ) : openJobId && data ? (
           <div className="state">
             This job isn't in today's list with your current filters. <button type="button" className="chip-reset" onClick={() => openJob(null)}>Back to matches</button>
@@ -395,7 +395,7 @@ export default function App({ user, onSignOut }: AppProps) {
             </div>
             <div className={`job-list${loading ? " is-loading" : ""}`}>
               {data.matches.map((m) => (
-                <JobCard key={m.id} match={m} onOpen={openJob} onApply={quickApply} onSave={saveJob} selected={selected.has(m.id)} onSelect={toggleSelected} />
+                <JobCard key={m.id} match={m} onOpen={openJob} onApply={setApplyFor} onSave={saveJob} selected={selected.has(m.id)} onSelect={toggleSelected} />
               ))}
               {data.matches.length === 0 && <div className="state">No jobs match these filters. Try clearing one.</div>}
             </div>
@@ -432,7 +432,7 @@ export default function App({ user, onSignOut }: AppProps) {
         </>
         )}
       </main>
-      {applyFor && <ApplyDialog match={applyFor} onClose={() => setApplyFor(null)} onGo={startApply} />}
+      {applyFor && <ApplyDialog match={applyFor} onClose={() => setApplyFor(null)} onGo={(m) => { setApplyFor(null); void quickApply(m); }} />}
       {applyJob?.step === "asking" && (
         <ApplyCheck
           match={applyJob.match}

@@ -18,12 +18,11 @@ const FIT_TEXT = { strong: "Strong match", good: "Good match", possible: "Possib
 interface Props {
   match: Match;
   onBack: () => void;
-  onApply: (match: Match) => void;   // Quick Apply
-  onTailor: (match: Match) => void;  // "Tailor resume first" (the tailoring pop-up, then apply)
+  onApply: (match: Match) => void;
   message?: string | null; // e.g. "Your browser blocked the new tab…"
 }
 
-export function JobPage({ match, onBack, onApply, onTailor, message }: Props) {
+export function JobPage({ match, onBack, onApply, message }: Props) {
   const [tab, setTab] = useState<Tab>("description");
   const [job, setJob] = useState<JobFull | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -93,7 +92,6 @@ export function JobPage({ match, onBack, onApply, onTailor, message }: Props) {
         <aside className="jp-side" aria-label="Apply and fit">
           <div className="jp-card">
             <button type="button" className="btn btn-primary jp-apply" onClick={() => onApply(match)}>Apply</button>
-            <button type="button" className="btn jp-link" onClick={() => onTailor(match)}>Tailor resume first</button>
             <a className="btn jp-link" href={match.url} target="_blank" rel="noreferrer">View original posting ↗</a>
             <button type="button" className="jp-text-btn" onClick={() => setTab("referral")}>Ask for a referral first →</button>
           </div>

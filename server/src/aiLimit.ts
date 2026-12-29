@@ -5,7 +5,7 @@ import type { NextFunction, Request, Response } from "express";
 import type pg from "pg";
 import type { User } from "./auth.js";
 
-export type AiKind = "tailor" | "answers" | "inbox" | "prep";
+export type AiKind = "tailor" | "answers" | "inbox" | "prep" | "interview";
 
 export interface AiUsageStore {
   // Adds one use and returns the new count for today. Done in one statement, so two
@@ -34,12 +34,15 @@ export function pgAiUsageStore(pool: pg.Pool): AiUsageStore {
 export interface AiLimitConfig {
   perDay: number;
   unlimited: Set<string>;
+  perKind?: Partial<Record<AiKind, number>>; // a different daily limit for some features
 }
 
 export function aiLimitConfig(env = process.env): AiLimitConfig {
   const n = Number.parseInt(env.AI_DAILY_LIMIT ?? "", 10);
   return {
     perDay: Number.isFinite(n) && n >= 0 ? n : 5,
+    // Interview practice uses one AI call per question set and one per answer: ~6 per mock interview.
+    perKind: { interview: (() => { const v = Number.parseInt(env.INTERVIEW_DAILY_LIMIT ?? "", 10); return Number.isFinite(v) && v >= 0 ? v : 40; })() },
     unlimited: new Set((env.AI_UNLIMITED_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)),
   };
 }
@@ -52,10 +55,11 @@ export function aiLimit(store: AiUsageStore, kind: AiKind, config: AiLimitConfig
     if (config.unlimited.has(user.email)) return next();
     try {
       const used = await store.increment(user.id, kind);
-      if (used > config.perDay) {
+      const limit = config.perKind?.[kind] ?? config.perDay;
+      if (used > limit) {
         await store.undo(user.id, kind);
-        const what = kind === "tailor" ? "resume tailorings" : kind === "prep" ? "interview preps" : "AI answer drafts";
-        return void res.status(429).json({ error: `Daily limit reached: ${config.perDay} ${what} per day. It resets at midnight.` });
+        const what = kind === "tailor" ? "resume tailorings" : kind === "prep" ? "interview preps" : kind === "interview" ? "interview practice steps" : "AI answer drafts";
+        return void res.status(429).json({ error: `Daily limit reached: ${limit} ${what} per day. It resets at midnight.` });
       }
       res.on("finish", () => {
         if (res.statusCode >= 400) void store.undo(user.id, kind).catch(() => {});

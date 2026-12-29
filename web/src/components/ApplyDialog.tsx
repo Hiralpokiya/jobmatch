@@ -23,7 +23,8 @@ export function ApplyDialog({ match, onClose, onGo }: Props) {
 
   const go = () => {
     const p = match.postings[postingIndex] ?? match.postings[0];
-    onGo({ ...match, url: p?.url ?? match.url, location: p?.location ?? match.location });
+    // The chosen city's posting (also as the only posting, so it's the one that opens).
+    onGo({ ...match, url: p?.url ?? match.url, location: p?.location ?? match.location, postings: p ? [p] : match.postings });
   };
 
   if (step === "tailor") return <TailorDialog target={match} onClose={onClose} onContinue={go} />;

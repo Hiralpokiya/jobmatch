@@ -48,6 +48,8 @@ import { connectedUsers, pgInboxStore, syncInbox, syncOnce, type InboxStore } fr
 import { inboxRouter } from "./inboxRoutes.js";
 import { cleanFilters, pgSettingsStore, settingsRouter, type SettingsStore } from "./settings.js";
 import { makePrep, pgPrepStore, type PrepStore } from "./prep.js";
+import { gradeAnswer, makeQuestions, type Difficulty, type PracticeTarget, type QuestionKind } from "./interview.js";
+import { cachedSkills } from "./keywords.js";
 import { isDue, isTimeZone, pgDigestStore, pickNew, renderDigest, resendSender, type DigestStore, type SendEmail } from "./digest.js";
 import { profileFromResume } from "./resumeProfile.js";
 import { loadSecretBox, type SecretBox } from "./secretBox.js";
@@ -527,6 +529,85 @@ export function createApp(deps: AppDeps = {}) {
       const prep = await makePrep(chat, { title: application.title, company: application.company, description: job?.description ?? "" }, resume);
       await prepFor(user.id).save(id, prep);
       res.json(prep);
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
+  // ---- Interview practice (mock interviews, skill practice, prep sheet for any job) ----
+  // The job to practise for: one JobMatch collected ({ jobId }), a pasted one ({ title, company, description }),
+  // a role ({ title } only), or skills ({ skills: [...] }).
+  async function practiceTarget(body: any): Promise<PracticeTarget | null> {
+    const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+    const skills = Array.isArray(body?.skills) ? body.skills.map((x: unknown) => text(x, 60)).filter(Boolean).slice(0, 8) : [];
+    if (typeof body?.jobId === "string" && body.jobId) {
+      const job = await (deps.lookupJob ?? liveLookup)(body.jobId).catch(() => null);
+      if (!job) return null;
+      return { title: job.title, company: job.company, description: job.description, skills };
+    }
+    const title = text(body?.title, 200);
+    if (!title && !skills.length) return null;
+    return { title: title || "Software engineer", company: text(body?.company, 200) || undefined, description: text(body?.description, 20_000) || undefined, skills };
+  }
+  const practiceChat = () => (deps.chat ?? liveChat)();
+  const NO_AI = "AI isn't set up on this server (OPENAI_API_KEY).";
+  const NO_RESUME = "Add a resume first (Resumes page).";
+
+  app.get("/api/interview/skills", async (_req, res) => {
+    const resume = await activeResumeText(resumesFor(userOf(res).id)).catch(() => null);
+    res.json({ resume: resume ? cachedSkills(resume) : [] });
+  });
+
+  app.post("/api/interview/questions", aiLimit(aiUsage, "interview", aiLimits), async (req, res) => {
+    const chat = practiceChat();
+    if (!chat) return res.status(503).json({ error: NO_AI });
+    try {
+      const target = await practiceTarget(req.body);
+      if (!target) return res.status(400).json({ error: "Pick a job, type a role, or choose skills." });
+      const resume = await activeResumeText(resumesFor(userOf(res).id));
+      if (!resume) return res.status(400).json({ error: NO_RESUME });
+      const kind: QuestionKind = ["technical", "behavioral", "mixed"].includes(req.body?.kind) ? req.body.kind : "mixed";
+      const difficulty: Difficulty | undefined = ["easy", "medium", "hard"].includes(req.body?.difficulty) ? req.body.difficulty : undefined;
+      const count = Math.min(10, Math.max(1, Number.parseInt(String(req.body?.count ?? 5), 10) || 5));
+      const questions = await makeQuestions(chat, target, resume, { kind, count, difficulty });
+      // The context goes back to the browser so each answer is graded against the same job.
+      res.json({ questions, context: { title: target.title, company: target.company ?? null, description: target.description?.slice(0, 2500) ?? null, skills: target.skills ?? [] } });
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post("/api/interview/grade", aiLimit(aiUsage, "interview", aiLimits), async (req, res) => {
+    const chat = practiceChat();
+    if (!chat) return res.status(503).json({ error: NO_AI });
+    const question = typeof req.body?.question === "string" ? req.body.question.trim().slice(0, 500) : "";
+    const answer = typeof req.body?.answer === "string" ? req.body.answer.trim().slice(0, 4000) : "";
+    if (!question || answer.length < 2) return res.status(400).json({ error: "Write an answer first." });
+    try {
+      const resume = await activeResumeText(resumesFor(userOf(res).id));
+      if (!resume) return res.status(400).json({ error: NO_RESUME });
+      const c = req.body?.context ?? {};
+      const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : undefined);
+      const context: PracticeTarget = {
+        title: text(c.title, 200) || "Software engineer", company: text(c.company, 200), description: text(c.description, 2500),
+        skills: Array.isArray(c.skills) ? c.skills.filter((x: unknown) => typeof x === "string").slice(0, 8).map((x: string) => x.slice(0, 60)) : [],
+      };
+      res.json(await gradeAnswer(chat, { question, answer, context }, resume));
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
+  // Prep sheet for any job (not saved; the one for an application is, see /api/applications/:id/prep).
+  app.post("/api/interview/prep", aiLimit(aiUsage, "prep", aiLimits), async (req, res) => {
+    const chat = practiceChat();
+    if (!chat) return res.status(503).json({ error: NO_AI });
+    try {
+      const target = await practiceTarget(req.body);
+      if (!target) return res.status(400).json({ error: "Pick a job or paste a job description." });
+      const resume = await activeResumeText(resumesFor(userOf(res).id));
+      if (!resume) return res.status(400).json({ error: NO_RESUME });
+      res.json(await makePrep(chat, { title: target.title, company: target.company ?? "the company", description: target.description ?? "" }, resume));
     } catch (err) {
       res.status(502).json({ error: (err as Error).message });
     }

@@ -258,3 +258,8 @@ export interface Prep {
   hadDescription: boolean;
   createdAt: string;
 }
+
+// Interview practice
+export interface PracticeQuestion { question: string; type: "technical" | "behavioral"; skill: string | null; difficulty: "easy" | "medium" | "hard" }
+export interface PracticeContext { title: string; company: string | null; description: string | null; skills: string[] }
+export interface AnswerFeedback { score: number; verdict: string; strengths: string[]; improve: string[]; betterAnswer: string; followUp: string | null }

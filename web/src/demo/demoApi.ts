@@ -332,6 +332,32 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
     applications.push(a);
     return ok(a, 201);
   }
+  // Interview practice: sample questions and feedback (the real ones come from AI, the job and your resume).
+  if (p === "/api/interview/skills") return ok({ resume: DEMO_KEYWORDS.filter((k) => new RegExp(`\\b${k.replace(/[.+/]/g, "\\$&")}\\b`, "i").test(activeText())) });
+  if (p === "/api/interview/questions") {
+    await new Promise((r) => setTimeout(r, 700));
+    const b = (body ?? {}) as { skills?: string[]; title?: string; count?: number };
+    const skills = b.skills?.length ? b.skills : ["React", "SQL", "APIs"];
+    const bank = [
+      { question: `How would you explain ${skills[0]} to a teammate who has never used it?`, type: "technical", skill: skills[0], difficulty: "easy" },
+      { question: "Tell me about a bug you found before it reached users. What did you do?", type: "behavioral", skill: null, difficulty: "medium" },
+      { question: `What's a common performance problem with ${skills[1] ?? skills[0]}, and how do you fix it?`, type: "technical", skill: skills[1] ?? skills[0], difficulty: "medium" },
+      { question: "Describe a project you're proud of. What was your part?", type: "behavioral", skill: null, difficulty: "medium" },
+      { question: `Design a simple service that uses ${skills[2] ?? skills[0]}. What would you watch out for?`, type: "technical", skill: skills[2] ?? skills[0], difficulty: "hard" },
+    ];
+    return ok({ questions: bank.slice(0, Math.min(b.count ?? 5, 5)), context: { title: b.title ?? "Software engineer", company: null, description: null, skills: b.skills ?? [] } });
+  }
+  if (p === "/api/interview/grade") {
+    await new Promise((r) => setTimeout(r, 800));
+    const answer = String((body as { answer?: string })?.answer ?? "");
+    const score = answer.length > 300 ? 4 : answer.length > 80 ? 3 : 2;
+    return ok({
+      score, verdict: score >= 4 ? "Solid answer (sample feedback in the demo)." : "A good start (sample feedback in the demo).",
+      strengths: ["Answers the question directly"], improve: score >= 4 ? ["Add one number or result to close the story"] : ["Give a concrete example from a project", "Explain why, not only what"],
+      betterAnswer: "1. One-line answer.\n2. A real example from your resume.\n3. What you did and why.\n4. The result.", followUp: "What would you do differently next time?",
+    });
+  }
+  if (p === "/api/interview/prep") return handle(new URL("/api/applications/0/prep", url.origin), "POST", body, headers);
   // Interview prep: a sample (the real one is made by AI from the job description and your resume).
   const prepMatch = p.match(/^\/api\/applications\/(\d+)\/prep$/);
   if (prepMatch) {

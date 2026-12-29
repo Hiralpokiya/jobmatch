@@ -921,3 +921,38 @@ a.app-resume:hover { text-decoration: underline; }
 .tailor-inline .kw-list { max-height: none; overflow: visible; }
 .tailor-inline .tailor-preview { max-height: none; }
 .tailor-inline .stepper { margin-top: 10px; }
+
+/* ---- Interview practice ---- */
+.iv { max-width: 900px; display: flex; flex-direction: column; gap: 16px; }
+.iv-modes { display: flex; flex-wrap: wrap; gap: 16px; font-size: 14px; }
+.iv-modes label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.iv-row { display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+.iv-row .tailor-search { flex: 1; }
+.iv-options { display: flex; gap: 16px; flex-wrap: wrap; }
+.iv-options label, .iv-inline { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: #3f4249; margin-right: auto; }
+.iv-inline { flex-direction: row; align-items: center; gap: 8px; }
+.iv-h3 { margin: 0; font: 600 16px "Space Grotesk", sans-serif; }
+.iv-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.iv-chip { border: 1px solid #d0d7de; background: #fff; border-radius: 999px; padding: 6px 12px; font: 500 13px Inter, sans-serif; cursor: pointer; }
+.iv-chip.on { background: #3451b2; border-color: #3451b2; color: #fff; }
+.iv-progress { display: flex; justify-content: space-between; font-size: 13px; }
+.iv-bar { height: 4px; border-radius: 999px; background: #eaeef2; overflow: hidden; }
+.iv-bar span { display: block; height: 100%; background: #3451b2; transition: width 0.3s; }
+.iv-q h2 { font: 600 21px/1.35 "Space Grotesk", sans-serif; margin: 10px 0 4px; }
+.iv-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.iv-tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #f0f2f5; color: #3f4249; text-transform: capitalize; }
+.iv-tag.diff-easy { background: #dafbe1; color: #1a7f37; } .iv-tag.diff-medium { background: #ddf4ff; color: #0969da; } .iv-tag.diff-hard { background: #ffebe9; color: #cf222e; }
+.iv-answer { width: 100%; box-sizing: border-box; border: 1px solid #d0d7de; border-radius: 10px; padding: 12px; font: 400 15px/1.5 Inter, sans-serif; resize: vertical; }
+.iv-feedback { display: flex; flex-direction: column; gap: 12px; }
+.iv-score { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.iv-score b { font: 700 20px "Space Grotesk", sans-serif; }
+.iv-stars span { color: #d0d7de; font-size: 18px; } .iv-stars span.on { color: #d4a72c; }
+.iv-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.iv-cols h3, .iv-better h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: #57606a; margin: 0 0 6px; }
+.iv-cols ul { margin: 0; padding-left: 18px; font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
+.iv-better { padding: 12px 14px; border-radius: 10px; background: #f4fbf6; border: 1px solid #b7e1c1; }
+.iv-better p { margin: 0; white-space: pre-line; font-size: 14px; }
+.iv-summary h2 { margin: 4px 0 8px; font: 600 22px "Space Grotesk", sans-serif; }
+.iv-avg { display: flex; align-items: center; gap: 10px; } .iv-avg b { font: 700 26px "Space Grotesk", sans-serif; }
+.iv-list { padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+@media (max-width: 600px) { .iv-cols { grid-template-columns: 1fr; } }

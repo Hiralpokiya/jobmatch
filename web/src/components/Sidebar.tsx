@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { AuthUser } from "./AuthGate";
 import { AccountMenu } from "./AccountMenu";
-export type Page = "matches" | "applications" | "inbox" | "tailor" | "resumes" | "profile";
+export type Page = "matches" | "applications" | "inbox" | "resumes" | "interview" | "profile";
 
 interface Props {
   user: AuthUser;
@@ -47,11 +47,11 @@ export function Sidebar({ user, onSignOut, unreadEmails = 0, matchCount, page, o
         <button type="button" className={page === "inbox" ? "active" : ""} aria-current={page === "inbox" ? "page" : undefined} onClick={() => onNavigate("inbox")}>
           Inbox {unreadEmails > 0 && <span className="nav-badge" aria-label={`${unreadEmails} unread`}>{unreadEmails}</span>}
         </button>
-        <button type="button" className={page === "tailor" ? "active" : ""} aria-current={page === "tailor" ? "page" : undefined} onClick={() => onNavigate("tailor")}>
-          Tailor
-        </button>
         <button type="button" className={page === "resumes" ? "active" : ""} aria-current={page === "resumes" ? "page" : undefined} onClick={() => onNavigate("resumes")}>
           Resumes
+        </button>
+        <button type="button" className={page === "interview" ? "active" : ""} aria-current={page === "interview" ? "page" : undefined} onClick={() => onNavigate("interview")}>
+          Interview
         </button>
         <button type="button" className={page === "profile" ? "active" : ""} aria-current={page === "profile" ? "page" : undefined} onClick={() => onNavigate("profile")}>
           Profile &amp; autofill

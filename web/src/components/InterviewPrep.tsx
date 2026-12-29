@@ -30,7 +30,6 @@ export function InterviewPrep({ app, onBack }: { app: Application; onBack: () =>
     }
   }
 
-  const strong = prep?.requirements.filter((r) => r.strength !== "gap").length ?? 0;
   return (
     <div className="prep">
       <div className="prep-top no-print">
@@ -63,7 +62,15 @@ export function InterviewPrep({ app, onBack }: { app: Application; onBack: () =>
         </div>
       )}
 
-      {state === "ready" && prep && (
+      {state === "ready" && prep && <PrepView prep={prep} resumeName={app.resume?.name} />}
+    </div>
+  );
+}
+
+// The prep sheet itself (also used on the Interview page for any job).
+export function PrepView({ prep, resumeName }: { prep: Prep; resumeName?: string }) {
+  const strong = prep.requirements.filter((r) => r.strength !== "gap").length;
+  return (
         <>
           {!prep.hadDescription && <p className="prep-note">The job description wasn't available, so this is based on the title. Questions may be more general.</p>}
 
@@ -114,9 +121,7 @@ export function InterviewPrep({ app, onBack }: { app: Application; onBack: () =>
             </section>
           )}
 
-          <p className="muted small">Made {new Date(prep.createdAt).toLocaleString()} from the job description and {app.resume ? `"${app.resume.name}"` : "your resume"}.</p>
+          <p className="muted small">Made {new Date(prep.createdAt).toLocaleString()} from the job description and {resumeName ? `"${resumeName}"` : "your resume"}.</p>
         </>
-      )}
-    </div>
   );
 }
