@@ -268,6 +268,3 @@ export async function fetchDigest(): Promise<DigestSettings> {
 export async function saveDigest(s: { enabled: boolean; hour: number; timeZone: string }): Promise<DigestSettings> {
   return json(await fetch("/api/digest", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s) }));
 }
-export async function sendTestDigest(): Promise<{ ok: true; to: string; subject: string }> {
-  return json(await fetch("/api/digest/test", { method: "POST" }));
-}

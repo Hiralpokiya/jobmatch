@@ -578,23 +578,6 @@ export function createApp(deps: AppDeps = {}) {
       res.status(500).json({ error: (err as Error).message });
     }
   });
-  // "Send me one now": a few a day, so a stuck button can't flood your inbox.
-  const testSends = new Map<number, number[]>();
-  app.post("/api/digest/test", async (_req, res) => {
-    const user = userOf(res);
-    if (!sendEmail) return res.status(503).json({ error: "Email isn't set up on this server (RESEND_API_KEY)." });
-    const recent = (testSends.get(user.id) ?? []).filter((t) => Date.now() - t < DAY);
-    if (recent.length >= 5) return res.status(429).json({ error: "That's 5 test emails today. Try again tomorrow." });
-    testSends.set(user.id, [...recent, Date.now()]);
-    try {
-      const { filters } = await settingsFor(user.id).get();
-      const email = await digestFor(user, filters, new Date(Date.now() - DAY));
-      await sendEmail({ to: user.email, ...email });
-      res.json({ ok: true, to: user.email, subject: email.subject });
-    } catch (err) {
-      res.status(502).json({ error: (err as Error).message });
-    }
-  });
   // One round: everyone whose hour it is. The server runs it every 10 minutes; tests call it directly.
   app.locals.sendDigests = async (now = new Date()) => {
     if (!sendEmail) return { sent: 0, skipped: 0 };

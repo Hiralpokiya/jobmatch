@@ -90,7 +90,6 @@ describe("daily email API", () => {
   it("says when email isn't set up", async () => {
     const { app } = setup({ email: false });
     expect((await call(app, "GET", "/api/digest")).body).toMatchObject({ enabled: false, available: false });
-    expect((await call(app, "POST", "/api/digest/test")).status).toBe(503);
   });
 
   it("checks what you save", async () => {
@@ -100,16 +99,6 @@ describe("daily email API", () => {
     expect((await call(app, "PUT", "/api/digest", { enabled: "yes", hour: 8, timeZone: "America/Los_Angeles" })).status).toBe(400);
     const ok = await call(app, "PUT", "/api/digest", { enabled: true, hour: 7, timeZone: "America/New_York" });
     expect(ok.body).toMatchObject({ enabled: true, hour: 7, timeZone: "America/New_York", available: true });
-  });
-
-  it("sends a test email with the last day's new jobs, at most 5 a day", async () => {
-    const { app, sent } = setup();
-    const r = await call(app, "POST", "/api/digest/test");
-    expect(r.body).toMatchObject({ ok: true, to: TEST_USER.email });
-    expect(sent[0].html).toContain("Junior Software Engineer A");
-    expect(sent[0].html).not.toContain("Junior Software Engineer B"); // 30 hours old
-    for (let i = 0; i < 4; i++) await call(app, "POST", "/api/digest/test");
-    expect((await call(app, "POST", "/api/digest/test")).status).toBe(429);
   });
 
   it("the scheduled round: sends at your hour, once, without jobs you applied to", async () => {

@@ -1,6 +1,6 @@
-// Profile page: "Email me new matches every morning" (on/off, the hour, a test email).
+// Profile page: "Email me new matches every morning" (on/off and the hour). Sent automatically.
 import { useEffect, useState } from "react";
-import { fetchDigest, saveDigest, sendTestDigest, type DigestSettings } from "../api";
+import { fetchDigest, saveDigest, type DigestSettings } from "../api";
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? "AM" : "PM"}`;
@@ -9,7 +9,6 @@ const myTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "Am
 export function DailyEmail() {
   const [s, setS] = useState<DigestSettings | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     fetchDigest().then(setS).catch(() => setS(null));
@@ -25,19 +24,6 @@ export function DailyEmail() {
       setMsg({ ok: false, text: (err as Error).message });
     }
   }
-  async function test() {
-    setBusy(true);
-    setMsg(null);
-    try {
-      const r = await sendTestDigest();
-      setMsg({ ok: true, text: `Sent to ${r.to}: "${r.subject}". Check your inbox (and spam, the first time).` });
-    } catch (err) {
-      setMsg({ ok: false, text: (err as Error).message });
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <section className="daily-email" aria-labelledby="daily-email-title">
       <h2 id="daily-email-title">Daily email</h2>
@@ -57,7 +43,6 @@ export function DailyEmail() {
               </select>
             </label>
             <span className="muted small">{s.timeZone.replace(/_/g, " ")} · to {s.to}</span>
-            <button type="button" className="btn" onClick={test} disabled={busy}>{busy ? "Sending…" : "Send me one now"}</button>
           </div>
           <p className="muted small">Only jobs posted since the last email, using your Jobs filters and resume. Nothing is sent on days with nothing new, and jobs you applied to are left out.</p>
         </>
