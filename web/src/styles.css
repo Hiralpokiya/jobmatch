@@ -982,3 +982,5 @@ a.app-resume:hover { text-decoration: underline; }
 
 .auto-warn { padding: 10px 12px; border-radius: 8px; background: #fff8c5; color: #4d3800; font-size: 14px; }
 .tag-auto { background: #eef2ff; color: #3451b2; }
+.auto-ai-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #3f4249; cursor: pointer; }
+.auto-ai-toggle input { accent-color: #3451b2; }

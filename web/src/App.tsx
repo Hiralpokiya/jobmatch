@@ -18,7 +18,7 @@ import { ProfilePage } from "./components/ProfilePage";
 import { InboxPage } from "./components/InboxPage";
 import { Onboarding } from "./components/Onboarding";
 import { useInboxStatus } from "./useInboxStatus";
-import { applyUrl, applyWithExtension, autoStart, extensionInstalled, extensionStatus } from "./extension";
+import { applyUrl, applyWithExtension, autoApplicable, autoStart, extensionInstalled, extensionStatus } from "./extension";
 import { AutoApplyConfirm, AutoApplyPanel } from "./components/AutoApply";
 import type { AuthUser } from "./components/AuthGate";
 
@@ -141,8 +141,26 @@ export default function App({ user, onSignOut }: AppProps) {
   // Guarded auto-apply: confirm first, then the extension works through the ticked jobs.
   const [autoConfirm, setAutoConfirm] = useState(false);
   const [autoRun, setAutoRun] = useState(0); // bumps to show the progress panel
+  // The rules are confirmed once; after that Auto-apply starts right away with the same AI-answers choice.
+  const [autoPrefs, setAutoPrefs] = useState<{ confirmed: boolean; allowAI: boolean }>(() => {
+    try { return { confirmed: false, allowAI: false, ...JSON.parse(localStorage.getItem("jobmatch.autoApply") || "{}") }; } catch { return { confirmed: false, allowAI: false }; }
+  });
+  function saveAutoPrefs(p: { confirmed: boolean; allowAI: boolean }) {
+    setAutoPrefs(p);
+    try { localStorage.setItem("jobmatch.autoApply", JSON.stringify(p)); } catch { /* private mode: asks again next time */ }
+  }
+  function clickAuto() {
+    const jobs = [...selected.values()];
+    if (!jobs.some((m) => autoApplicable(applyUrl(m)))) {
+      setApplyMsg("None of the selected jobs can be auto-applied: they link to a job board or a sign-in site (Workday, Adzuna…), not a company application form. Pick jobs tagged \"Auto-apply ready\", or use Apply to N.");
+      return;
+    }
+    if (autoPrefs.confirmed) void startAuto(autoPrefs.allowAI);
+    else setAutoConfirm(true);
+  }
   async function startAuto(allowAI: boolean) {
     setAutoConfirm(false);
+    if (!autoPrefs.confirmed || autoPrefs.allowAI !== allowAI) saveAutoPrefs({ confirmed: true, allowAI });
     const r = await autoStart([...selected.values()], allowAI);
     if (!r.ok) {
       setApplyMsg(r.needsSetup ? "Turn on \"Fill applications JobMatch opens\" in the JobMatch extension (click its icon), then try again." : r.error ?? "Couldn't start.");
@@ -431,9 +449,15 @@ export default function App({ user, onSignOut }: AppProps) {
                   Apply to {selected.size}
                 </button>
                 {ext.autoSubmit && (
-                  <button type="button" className="btn btn-primary" onClick={() => setAutoConfirm(true)} disabled={!ext.autoFill} title="Fills and submits the safe ones for you">
+                  <button type="button" className="btn btn-primary" onClick={clickAuto} disabled={!ext.autoFill} title="Fills and submits the safe ones for you">
                     Auto-apply to {selected.size}
                   </button>
+                )}
+                {ext.autoSubmit && autoPrefs.confirmed && (
+                  <label className="auto-ai-toggle" title="Let the AI answer open questions from your resume when auto-applying">
+                    <input type="checkbox" checked={autoPrefs.allowAI} onChange={(e) => saveAutoPrefs({ ...autoPrefs, allowAI: e.target.checked })} />
+                    AI answers
+                  </label>
                 )}
               </div>
             )}
