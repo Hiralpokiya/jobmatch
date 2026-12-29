@@ -16,7 +16,31 @@ export const PROFILE_FIELDS = [
   "disabilityStatus",   // "No" / "Yes" / "Decline": only filled if you choose one
 ] as const;
 export type ProfileField = (typeof PROFILE_FIELDS)[number];
-export type Profile = Partial<Record<ProfileField, string>>;
+
+// Past and current jobs, newest first: for the "Employment" sections many applications ask for.
+export interface WorkEntry {
+  title: string;
+  company: string;
+  location?: string;
+  start: string;    // "2024-01" (year-month)
+  end: string;      // "2024-07", or "" when current
+  current: boolean;
+}
+export type Profile = Partial<Record<ProfileField, string>> & { workHistory?: WorkEntry[] };
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+export function cleanWorkHistory(input: unknown): WorkEntry[] {
+  if (!Array.isArray(input)) return [];
+  const text = (v: unknown, n: number) => (typeof v === "string" ? v.trim().slice(0, n) : "");
+  return input.slice(0, 10).map((e) => {
+    const r = (e ?? {}) as Record<string, unknown>;
+    const current = r.current === true;
+    const start = MONTH.test(text(r.start, 7)) ? text(r.start, 7) : "";
+    const end = !current && MONTH.test(text(r.end, 7)) ? text(r.end, 7) : "";
+    const location = text(r.location, 120);
+    return { title: text(r.title, 120), company: text(r.company, 120), ...(location ? { location } : {}), start, end, current };
+  }).filter((e) => e.title && e.company);
+}
 
 // Keeps known keys with string values, trimmed and capped.
 export function cleanProfile(input: unknown): Profile {
@@ -26,6 +50,8 @@ export function cleanProfile(input: unknown): Profile {
     const v = (input as Record<string, unknown>)[key];
     if (typeof v === "string" && v.trim()) out[key] = v.trim().slice(0, 300);
   }
+  const history = cleanWorkHistory((input as Record<string, unknown>).workHistory);
+  if (history.length) out.workHistory = history;
   return out;
 }
 

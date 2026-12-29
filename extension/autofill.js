@@ -67,14 +67,127 @@
   const frameTag = Math.random().toString(36).slice(2, 7);
   let questionCount = 0;
 
-  self.JobMatchAutofill = function (profile) {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const inputsIn = (root) => [...root.querySelectorAll("input, textarea, select")].filter(visible);
+  const isTitleBox = (el) => el.type !== "checkbox" && F.workFieldFor(describe(el)) === "title";
+
+  // "Employment" blocks: the biggest box around each Job Title field that holds no other Job Title field
+  // and does hold a Company field. Returned in page order.
+  function employmentBlocks() {
+    const titles = inputsIn(document).filter(isTitleBox);
+    const blocks = [];
+    for (const t of titles) {
+      let block = null;
+      for (let node = t.parentElement; node && node !== document.body; node = node.parentElement) {
+        if (inputsIn(node).filter(isTitleBox).length > 1) break;
+        if (inputsIn(node).some((el) => el !== t && F.workFieldFor(describe(el)) === "company")) block = node;
+      }
+      if (block && !blocks.includes(block)) blocks.push(block);
+    }
+    return blocks;
+  }
+
+  // The "Add" / "Add another" button that makes a new employment block (searched near the last block).
+  function addButtonAfter(block) {
+    const isAdd = (b) => visible(b) && /^\+?\s*add(\s+(another|more|new))?(\s+(job|employment|experience|position|work( experience)?))?\s*\+?$/i.test((b.innerText || b.getAttribute("aria-label") || "").trim());
+    for (let node = block.parentElement, i = 0; node && i < 4; node = node.parentElement, i++) {
+      const b = [...node.querySelectorAll("button, [role=button], a")].find(isAdd);
+      if (b) return b;
+    }
+    return null;
+  }
+
+  // Typeahead company boxes ("Type your company name…"): type it, then press Enter to keep it.
+  async function typeAndEnter(el, value) {
+    el.focus();
+    setValue(el, value);
+    await wait(400);
+    for (const type of ["keydown", "keypress", "keyup"]) {
+      el.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
+    }
+    await wait(150);
+  }
+
+  async function fillJob(block, job, handled, filled, needsYou) {
+    const fields = inputsIn(block);
+    for (const el of fields) handled.add(el);
+    const current = fields.find((el) => el.type === "checkbox" && F.workFieldFor(describe(el)) === "current");
+    if (current && current.checked !== job.current) { current.click(); await wait(150); }
+    if (current) { mark(current.closest("label") || current); }
+    // Some forms hide or disable "To date" once "I currently work here" is ticked: look again.
+    for (const el of inputsIn(block)) {
+      handled.add(el);
+      if (el.type === "checkbox" || el.type === "radio" || el.type === "file") continue;
+      const label = describe(el);
+      const part = F.workFieldFor(label);
+      if (!part || part === "current") continue;
+      if (el.value && el.tagName !== "SELECT") continue;
+      const ym = part === "start" ? job.start : part === "end" ? job.end : "";
+      if (part === "end" && job.current) continue;
+      let done = false;
+      if (part === "title" || part === "company" || part === "location") {
+        const value = job[part];
+        if (!value) continue;
+        if (el.tagName === "SELECT") {
+          const i = F.pickOption([...el.options].map((o) => o.text), value);
+          if (i >= 0) { setValue(el, el.options[i].value); done = true; }
+        } else if (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete")) {
+          await typeAndEnter(el, value); done = true;
+        } else { setValue(el, value); done = true; }
+      } else if (ym) {
+        if (el.tagName === "SELECT") {
+          const texts = [...el.options].map((o) => o.text);
+          const i = /year/i.test(label) ? F.pickYear(texts, ym) : F.pickMonth(texts, ym) >= 0 ? F.pickMonth(texts, ym) : F.pickYear(texts, ym);
+          if (i >= 0) { setValue(el, el.options[i].value); done = true; }
+        } else {
+          const v = F.formatMonth(ym, (el.type || "").toLowerCase(), el.getAttribute("placeholder"));
+          if (v) { setValue(el, v); done = true; }
+        }
+      }
+      if (done) { mark(el); filled.push(`${short(label)} (${job.company})`); }
+      else if (isRequired(el, label)) needsYou.push(`${short(label)} (${job.company})`);
+    }
+  }
+
+  // Fills each Employment block with one job from your work history (newest first), clicking "Add" for more.
+  async function fillEmployment(history, handled, filled, needsYou) {
+    let blocks = employmentBlocks();
+    if (!blocks.length) return;
+    if (!history.length) {
+      for (const b of blocks) for (const el of inputsIn(b)) handled.add(el);
+      needsYou.push("Employment: add your work history on JobMatch's Profile page and it's filled for you");
+      return;
+    }
+    for (let i = 0; i < history.length; i++) {
+      if (i >= blocks.length) {
+        const add = addButtonAfter(blocks[blocks.length - 1]);
+        if (!add) { needsYou.push(`Employment: add ${history.length - i} more job(s) yourself (no "Add" button found)`); break; }
+        add.click();
+        await wait(600);
+        const next = employmentBlocks();
+        if (next.length <= blocks.length) { needsYou.push(`Employment: add ${history.length - i} more job(s) yourself`); break; }
+        blocks = next;
+      }
+      await fillJob(blocks[i], history[i], handled, filled, needsYou);
+    }
+  }
+
+  self.JobMatchAutofill = async function (profile) {
     const filled = [];
     const needsYou = [];
     const skippedPersonal = [];
     const openQuestions = [];
 
+    // 0. Employment history blocks (Job Title / Company / From / To, repeated)
+    const handled = new Set();
+    try {
+      await fillEmployment(Array.isArray(profile.workHistory) ? profile.workHistory : [], handled, filled, needsYou);
+    } catch (err) {
+      needsYou.push("Employment: couldn't fill this section, please fill it yourself");
+    }
+
     // 1. Text boxes and dropdowns
-    const fields = [...document.querySelectorAll("input, textarea, select")].filter(visible);
+    const fields = [...document.querySelectorAll("input, textarea, select")].filter((el) => visible(el) && !handled.has(el));
     for (const el of fields) {
       const type = (el.type || "").toLowerCase();
       if (["submit", "button", "checkbox", "radio", "file", "password", "search", "image", "reset"].includes(type)) continue;
@@ -115,7 +228,7 @@
     // 2. Radio questions: work authorization, sponsorship, years, and self-ID if you chose answers
     const groups = new Map();
     for (const r of document.querySelectorAll("input[type=radio]")) {
-      if (visible(r) && r.name) groups.set(r.name, [...(groups.get(r.name) || []), r]);
+      if (visible(r) && r.name && !handled.has(r)) groups.set(r.name, [...(groups.get(r.name) || []), r]);
     }
     for (const radios of groups.values()) {
       if (radios.some((r) => r.checked)) continue;

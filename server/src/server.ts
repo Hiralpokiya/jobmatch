@@ -48,6 +48,7 @@ import { connectedUsers, pgInboxStore, syncInbox, syncOnce, type InboxStore } fr
 import { inboxRouter } from "./inboxRoutes.js";
 import { cleanFilters, pgSettingsStore, settingsRouter, type SettingsStore } from "./settings.js";
 import { makePrep, pgPrepStore, type PrepStore } from "./prep.js";
+import { workHistoryFromResume } from "./workHistory.js";
 import { gradeAnswer, makeQuestions, type Difficulty, type PracticeTarget, type QuestionKind } from "./interview.js";
 import { cachedSkills } from "./keywords.js";
 import { isDue, isTimeZone, pgDigestStore, pickNew, renderDigest, resendSender, type DigestStore, type SendEmail } from "./digest.js";
@@ -554,6 +555,19 @@ export function createApp(deps: AppDeps = {}) {
   const practiceChat = () => (deps.chat ?? liveChat)();
   const NO_AI = "AI isn't set up on this server (OPENAI_API_KEY).";
   const NO_RESUME = "Add a resume first (Resumes page).";
+
+  // Your jobs, read from your resume, for the Profile page's Work history (you check and save them).
+  app.post("/api/profile/work-history/from-resume", aiLimit(aiUsage, "answers", aiLimits), async (_req, res) => {
+    const chat = practiceChat();
+    if (!chat) return res.status(503).json({ error: NO_AI });
+    try {
+      const resume = await activeResumeText(resumesFor(userOf(res).id));
+      if (!resume) return res.status(400).json({ error: NO_RESUME });
+      res.json({ workHistory: await workHistoryFromResume(chat, resume) });
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
 
   app.get("/api/interview/skills", async (_req, res) => {
     const resume = await activeResumeText(resumesFor(userOf(res).id)).catch(() => null);

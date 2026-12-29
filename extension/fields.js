@@ -108,7 +108,53 @@
     return -1;
   }
 
-  const api = { fieldFor, valueFor, pickOption, pickYears, pickSelfId, clean };
+  // Inside an "Employment" block: which part of a job a field asks for.
+  const WORK_RULES = [
+    ["current", /currently work|current(ly)? (employed|job|role|position)|i work here|present/i],
+    ["start", /^(from|start)( date)?$|start date|from date|date started|^from\b|^start\b/i],
+    ["end", /^(to|end)( date)?$|end date|to date|date (left|ended)|^to\b|^end\b/i],
+    ["company", /company|employer|organi[sz]ation/i],
+    ["title", /title|position|role/i],
+    ["location", /location|city/i],
+  ];
+  function workFieldFor(label) {
+    const text = clean(label);
+    if (!text) return null;
+    for (const [key, pattern] of WORK_RULES) if (pattern.test(text)) return key;
+    return null;
+  }
+
+  // "2024-01" in the shape a date box wants: month boxes "2024-01", date boxes "2024-01-01",
+  // text boxes by their placeholder ("MM/YYYY" -> "01/2024", "MM/DD/YYYY" -> "01/01/2024").
+  function formatMonth(ym, type, placeholder) {
+    const m = /^(\d{4})-(\d{2})$/.exec(String(ym || ""));
+    if (!m) return "";
+    const [, y, mo] = m;
+    if (type === "month") return `${y}-${mo}`;
+    if (type === "date") return `${y}-${mo}-01`;
+    const ph = String(placeholder || "").toLowerCase();
+    if (/yyyy-mm/.test(ph)) return `${y}-${mo}`;
+    if (/mm\s*\/\s*dd/.test(ph)) return `${mo}/01/${y}`;
+    if (/mm\s*-\s*yyyy/.test(ph)) return `${mo}-${y}`;
+    return `${mo}/${y}`;
+  }
+
+  // Dropdown month or year pickers ("January" / "Jan" / "01", "2024").
+  const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  function pickMonth(options, ym) {
+    const mo = Number(String(ym || "").slice(5, 7));
+    if (!mo) return -1;
+    return options.findIndex((o) => {
+      const t = String(o).trim().toLowerCase();
+      return t.startsWith(MONTHS[mo - 1]) || Number(t) === mo;
+    });
+  }
+  function pickYear(options, ym) {
+    const y = String(ym || "").slice(0, 4);
+    return y ? options.findIndex((o) => String(o).trim() === y) : -1;
+  }
+
+  const api = { fieldFor, valueFor, pickOption, pickYears, pickSelfId, clean, workFieldFor, formatMonth, pickMonth, pickYear };
   root.JobMatchFields = api;
   if (typeof module === "object" && module.exports) module.exports = api;
 })(typeof self !== "undefined" ? self : globalThis);

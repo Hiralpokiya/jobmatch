@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { addResume, fetchActiveResumeName, fetchProfile, fetchProfileSuggestions, markOnboarded, saveProfile, saveSettings } from "../api";
 import { ANY_RULES, DEFAULT_FILTERS, type FilterOptions, type Level, type Profile, type WorkType } from "../types";
+type TextKey = Exclude<keyof Profile, "workHistory">;
 import type { AuthUser } from "./AuthGate";
 
 const ROLE_CHOICES = ["Software Engineering", "Data Engineering & Analytics", "Data Science & ML", "Design (UX/UI)", "Product Management", "Security", "IT Operations"];
@@ -72,7 +73,7 @@ export function Onboarding({ user, onDone }: Props) {
       const filled = new Set<string>();
       const merged: Profile = { email: user.email, ...saved };
       for (const [k, v] of Object.entries(guess)) {
-        if (v && !saved[k as keyof Profile]) { merged[k as keyof Profile] = v; filled.add(k); }
+        if (typeof v === "string" && v && !saved[k as TextKey]) { merged[k as TextKey] = v; filled.add(k); }
       }
       if (wants.sponsorship) merged.needsSponsorship = wants.sponsorship === "yes" ? "Yes" : "No";
       if (!merged.firstName && user.name) [merged.firstName, merged.lastName] = [user.name.split(" ")[0], user.name.split(" ").slice(1).join(" ")];
@@ -117,11 +118,11 @@ export function Onboarding({ user, onDone }: Props) {
     }
   }
 
-  const set = (k: keyof Profile, v: string) => {
+  const set = (k: TextKey, v: string) => {
     setProfile((p) => ({ ...p, [k]: v }));
     setFromResume((s) => { const n = new Set(s); n.delete(k); return n; });
   };
-  const field = (k: keyof Profile, label: string, opts: { type?: string; placeholder?: string; autoComplete?: string } = {}) => (
+  const field = (k: TextKey, label: string, opts: { type?: string; placeholder?: string; autoComplete?: string } = {}) => (
     <label className="field">
       <span>{label}{fromResume.has(k) && <span className="from-resume">from your resume</span>}</span>
       <input type={opts.type ?? "text"} value={profile[k] ?? ""} placeholder={opts.placeholder} autoComplete={opts.autoComplete} onChange={(e) => set(k, e.target.value)} />

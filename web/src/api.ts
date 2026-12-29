@@ -1,4 +1,4 @@
-import type { Application, ConfirmedSkill, Connection, JobFull, Profile, FilterOptions, JobsPage, KeywordReport, TailorResult, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status, InboxResponse, SyncResult, Sort, Prep, PracticeQuestion, PracticeContext, AnswerFeedback } from "./types";
+import type { Application, ConfirmedSkill, Connection, JobFull, Profile, FilterOptions, JobsPage, KeywordReport, TailorResult, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status, InboxResponse, SyncResult, Sort, Prep, PracticeQuestion, PracticeContext, AnswerFeedback, WorkEntry } from "./types";
 
 // Calls our Express API. "/api/..." is forwarded to port 4000 by Vite (see vite.config.ts).
 // Your filter choices as URL params: ?levels=entry,mid&countries=United States&posted=168 ...
@@ -237,6 +237,10 @@ export async function saveSettings(filters: FilterOptions, sort: Sort): Promise<
 // Setup after sign-up
 export async function markOnboarded(done = true): Promise<void> {
   await json(await fetch("/api/settings/onboarded", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ done }) }));
+}
+export async function workHistoryFromResume(): Promise<WorkEntry[]> {
+  const res = await fetch("/api/profile/work-history/from-resume", { method: "POST" });
+  return ((await json(res)) as { workHistory: WorkEntry[] }).workHistory;
 }
 export async function fetchProfileSuggestions(): Promise<Profile> {
   return json(await fetch("/api/profile/suggestions"));

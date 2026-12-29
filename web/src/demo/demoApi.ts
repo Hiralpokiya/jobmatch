@@ -396,8 +396,14 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
 
   // profile, referrals
   if (p === "/api/profile") {
-    if (method === "PUT") profile = { ...(body as Record<string, string>) };
+    if (method === "PUT") profile = { ...(body as typeof profile) };
     return ok(profile);
+  }
+  if (p === "/api/profile/work-history/from-resume") {
+    return ok({ workHistory: [
+      { title: "Software Engineer", company: "Demo Labs", start: "2025-06", end: "", current: true },
+      { title: "Software Engineering Intern", company: "Sample Corp", start: "2024-05", end: "2024-08", current: false },
+    ] });
   }
   if (p === "/api/connections") return ok({ count: 3, importedAt: now });
   if (p === "/api/referrals") {

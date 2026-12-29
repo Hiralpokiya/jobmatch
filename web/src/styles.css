@@ -984,3 +984,12 @@ a.app-resume:hover { text-decoration: underline; }
 .tag-auto { background: #eef2ff; color: #3451b2; }
 .auto-ai-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #3f4249; cursor: pointer; }
 .auto-ai-toggle input { accent-color: #3451b2; }
+
+/* Work history (Profile) */
+.work-intro { margin: 0 0 10px; font-size: 13px; }
+.work-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.work-note { font-size: 13px; color: #3451b2; margin: 0 0 10px; }
+.work-row { border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px; margin-top: 10px; background: #fcfcfd; }
+.work-current { display: flex !important; flex-direction: row !important; align-items: center; gap: 6px; align-self: end; }
+.work-row-tools { display: flex; gap: 12px; justify-content: flex-end; margin-top: 6px; font-size: 13px; }
+.work-row-tools .danger { color: #b42318; }

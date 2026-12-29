@@ -206,7 +206,17 @@ export type Profile = Partial<Record<
   | "authorizedToWork" | "needsSponsorship" | "howHeard"
   | "yearsExperience" | "veteranStatus" | "disabilityStatus",
   string
->>;
+>> & { workHistory?: WorkEntry[] };
+
+// One job in your work history (newest first), for "Employment" sections on applications.
+export interface WorkEntry {
+  title: string;
+  company: string;
+  location?: string;
+  start: string; // "2024-01"
+  end: string;   // "" when current
+  current: boolean;
+}
 
 // Inbox (GET /api/inbox)
 export const EMAIL_CATEGORIES = ["interview", "recruiter", "assessment", "offer", "rejection", "reminder", "applied", "verification", "job_alert", "other"] as const;

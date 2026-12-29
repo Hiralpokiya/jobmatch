@@ -4,8 +4,9 @@ import { useEffect, useState, type FormEvent } from "react";
 import { deleteAccount, fetchProfile, fetchResumeById, fetchResumes, saveProfile } from "../api";
 import type { Profile } from "../types";
 import { DailyEmail } from "./DailyEmail";
+import { WorkHistory } from "./WorkHistory";
 
-type Key = keyof Profile;
+type Key = Exclude<keyof Profile, "workHistory">;
 const SECTIONS: { title: string; fields: { key: Key; label: string; type?: string; placeholder?: string }[] }[] = [
   {
     title: "Contact",
@@ -131,6 +132,8 @@ export function ProfilePage({ onRedoSetup }: { onRedoSetup?: () => void }) {
           </div>
         </fieldset>
       ))}
+
+      <WorkHistory jobs={profile.workHistory ?? []} onChange={(workHistory) => setProfile((p) => ({ ...p, workHistory }))} />
 
       <fieldset className="profile-card">
         <legend>Work authorization</legend>
