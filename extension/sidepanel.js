@@ -38,7 +38,27 @@ let openQuestions = [];     // [{ id, question }] found by the last Autofill
 // "Also answer open questions with AI": remembered in this extension's own storage.
 try { $("ai-on").checked = localStorage.getItem("jobmatch.aiAnswers") !== "off"; } catch { /* ignore */ }
 $("ai-on").addEventListener("change", () => {
-  try { localStorage.setItem("jobmatch.aiAnswers", $("ai-on").checked ? "on" : "off"); } catch { /* ignore */ }
+  const value = $("ai-on").checked ? "on" : "off";
+  try { localStorage.setItem("jobmatch.aiAnswers", value); } catch { /* ignore */ }
+  chrome.storage.local.set({ aiAnswers: value }); // the background worker reads it for Quick Apply
+});
+chrome.storage.local.set({ aiAnswers: $("ai-on").checked ? "on" : "off" });
+
+// "Fill applications JobMatch opens": needs permission to fill forms on any site (career pages embed
+// forms from many places). Asked once, when you switch it on; switching it off keeps the permission.
+const ALL_SITES = ["https://*/*"];
+(async () => {
+  const { autoFill } = await chrome.storage.local.get("autoFill");
+  const allowed = await chrome.permissions.contains({ origins: ALL_SITES });
+  $("auto-on").checked = allowed && autoFill !== "off";
+})();
+$("auto-on").addEventListener("change", () => {
+  if (!$("auto-on").checked) return chrome.storage.local.set({ autoFill: "off" });
+  chrome.permissions.request({ origins: ALL_SITES }, (granted) => {
+    $("auto-on").checked = !!granted;
+    chrome.storage.local.set({ autoFill: granted ? "on" : "off" });
+    if (!granted) showError("Auto-fill needs permission to fill application forms. Switch it on again and choose Allow.");
+  });
 });
 
 // Calls the JobMatch API as you. When you sign in on the JobMatch website, the

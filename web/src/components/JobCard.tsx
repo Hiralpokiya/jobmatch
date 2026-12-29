@@ -10,11 +10,13 @@ interface Props {
   onOpen: (id: string) => void;
   onApply: (match: Match) => void;
   onSave: (match: Match) => void;
+  selected?: boolean;                 // ticked for "Apply to N"
+  onSelect?: (match: Match) => void;
 }
 
 const FIT_TEXT = { strong: "Strong match", good: "Good match", possible: "Possible match" } as const;
 
-export function JobCard({ match: m, onOpen, onApply, onSave }: Props) {
+export function JobCard({ match: m, onOpen, onApply, onSave, selected, onSelect }: Props) {
   const posted = timeAgo(m.postedAt);
   const highlights = m.reasons.filter((r) => r !== "passes all rules").slice(0, 3);
 
@@ -45,6 +47,12 @@ export function JobCard({ match: m, onOpen, onApply, onSave }: Props) {
         </ul>
 
         <div className="job-actions">
+          {onSelect && (
+            <label className="job-select" title="Add to your apply queue">
+              <input type="checkbox" checked={!!selected} onChange={() => onSelect(m)} aria-label={`Select ${m.title} at ${m.company} to apply`} />
+              <span>Select</span>
+            </label>
+          )}
           <button type="button" className="icon-btn" onClick={() => onSave(m)} aria-label={`Save ${m.title} to your tracker`} title="Save to tracker">
             <Icon d="M6 3h12v18l-6-4-6 4z" />
           </button>

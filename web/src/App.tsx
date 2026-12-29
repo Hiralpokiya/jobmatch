@@ -17,6 +17,7 @@ import { ProfilePage } from "./components/ProfilePage";
 import { InboxPage } from "./components/InboxPage";
 import { Onboarding } from "./components/Onboarding";
 import { useInboxStatus } from "./useInboxStatus";
+import { applyUrl, applyWithExtension, extensionInstalled, extensionStatus } from "./extension";
 import type { AuthUser } from "./components/AuthGate";
 
 // "/jobs/greenhouse%3A123" -> "greenhouse:123"
@@ -79,6 +80,57 @@ export default function App({ user, onSignOut }: AppProps) {
   // Apply flow: "opened" = you clicked Apply and went to the posting; "asking" = the pop-up is showing.
   const [applyJob, setApplyJob] = useState<{ match: Match; step: "opened" | "asking" } | null>(null);
   const [applyMsg, setApplyMsg] = useState<string | null>(null);
+
+  // The JobMatch extension: installed? "Fill applications JobMatch opens" on? Checked on load and
+  // whenever you come back to this tab (you may have just switched it on in the side panel).
+  const [ext, setExt] = useState<{ installed: boolean; autoFill: boolean }>({ installed: false, autoFill: false });
+  useEffect(() => {
+    const check = () => {
+      if (!extensionInstalled()) return setExt({ installed: false, autoFill: false });
+      extensionStatus().then((r) => setExt({ installed: true, autoFill: !!(r.ok && r.autoFill) }));
+    };
+    check();
+    const t = setTimeout(check, 1000); // the extension's script can arrive a moment after the page
+    window.addEventListener("focus", check);
+    return () => { clearTimeout(t); window.removeEventListener("focus", check); };
+  }, []);
+
+  // Quick Apply: no pop-ups. With the extension, it opens the application and fills it (resume tailored
+  // for this job if you saved one, else your main resume); its bar saves it to Applications when you
+  // submit. Without it, the application opens and we ask "Did you apply?" when you come back.
+  async function quickApply(match: Match) {
+    if (ext.autoFill) {
+      setApplyMsg(null);
+      const r = await applyWithExtension([match]);
+      if (r.ok) {
+        setApplyMsg(`Opened ${match.company}'s application in a new tab. JobMatch fills it in. Check it, submit, then press "I submitted it" on the JobMatch bar.`);
+        return;
+      }
+    }
+    startApply({ ...match, url: applyUrl(match) });
+  }
+
+  // "Apply to N": the ticked jobs, kept across pages until you apply or clear them.
+  const [selected, setSelected] = useState<Map<string, Match>>(new Map());
+  const QUEUE_MAX = 25;
+  function toggleSelected(m: Match) {
+    setSelected((cur) => {
+      const next = new Map(cur);
+      if (next.has(m.id)) next.delete(m.id);
+      else if (next.size < QUEUE_MAX) next.set(m.id, m);
+      return next;
+    });
+  }
+  async function applySelected() {
+    const jobs = [...selected.values()];
+    const r = await applyWithExtension(jobs);
+    if (!r.ok) {
+      setApplyMsg(r.needsSetup ? "Turn on \"Fill applications JobMatch opens\" in the JobMatch extension (click its icon), then try again." : r.error ?? "Couldn't start.");
+      return;
+    }
+    setSelected(new Map());
+    setApplyMsg(`Opening ${jobs.length} applications one at a time. Each is filled in for you: check it, submit, then press "I submitted it, next job" on the JobMatch bar.`);
+  }
 
   function startApply(match: Match) {
     setApplyFor(null);
@@ -246,7 +298,7 @@ export default function App({ user, onSignOut }: AppProps) {
         ) : page === "applications" ? (
           <ApplicationsBoard />
         ) : openJobId && openMatch ? (
-          <JobPage match={openMatch} onBack={() => openJob(null)} onApply={setApplyFor} message={applyMsg} />
+          <JobPage match={openMatch} onBack={() => openJob(null)} onApply={quickApply} onTailor={setApplyFor} message={applyMsg} />
         ) : openJobId && data ? (
           <div className="state">
             This job isn't in today's list with your current filters. <button type="button" className="chip-reset" onClick={() => openJob(null)}>Back to matches</button>
@@ -291,10 +343,28 @@ export default function App({ user, onSignOut }: AppProps) {
             </div>
             <div className={`job-list${loading ? " is-loading" : ""}`}>
               {data.matches.map((m) => (
-                <JobCard key={m.id} match={m} onOpen={openJob} onApply={setApplyFor} onSave={saveJob} />
+                <JobCard key={m.id} match={m} onOpen={openJob} onApply={quickApply} onSave={saveJob} selected={selected.has(m.id)} onSelect={toggleSelected} />
               ))}
               {data.matches.length === 0 && <div className="state">No jobs match these filters. Try clearing one.</div>}
             </div>
+            {selected.size > 0 && (
+              <div className="queue-bar" role="region" aria-label="Apply queue">
+                <div className="queue-text">
+                  <b>{selected.size} selected</b>
+                  <span className="muted">
+                    {ext.autoFill
+                      ? selected.size >= QUEUE_MAX ? ` · ${QUEUE_MAX} at a time` : " · opened one at a time, filled in for you"
+                      : ext.installed
+                        ? " · turn on \"Fill applications JobMatch opens\" in the JobMatch extension"
+                        : " · needs the JobMatch Chrome extension"}
+                  </span>
+                </div>
+                <button type="button" className="chip-reset" onClick={() => setSelected(new Map())}>Clear</button>
+                <button type="button" className="btn btn-primary" onClick={applySelected} disabled={!ext.autoFill}>
+                  Apply to {selected.size}
+                </button>
+              </div>
+            )}
             <Pagination page={data.page ?? 1} pageSize={data.pageSize ?? PAGE_SIZE} total={data.total ?? data.matches.length} onPage={goToPage} disabled={loading} />
             {data.errors.length > 0 && (
               <p className="muted" style={{ fontSize: 12, margin: 0 }}>Skipped: {data.errors.join("; ")}</p>
