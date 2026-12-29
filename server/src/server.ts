@@ -71,11 +71,12 @@ export type Loader = (options: FilterOptions, fresh: boolean, resume: string | n
 // The collected jobs live in memory while the server runs, and in Postgres between restarts
 // (jobStore.ts). Switching a filter pill only re-runs the (fast) filters, never the download.
 let collected: Collected | null = null;
-let collecting: Promise<Collected> | null = null; // one download at a time, shared by everyone waiting
+let collecting: Promise<Collected> | null = null;
+let lastActivity = 0; // last API call from a signed-in person (for background checks) // one download at a time, shared by everyone waiting
 const filtered = new Map<string, MatchesResponse>(); // filter results per collection + filter set
 // How often jobs are collected by themselves. AUTO_COLLECT_HOURS (default 3); 0 = only when you click
 // Run collector (and a visit still refreshes jobs older than 6 hours).
-const AUTO_COLLECT_HOURS = Number(process.env.AUTO_COLLECT_HOURS ?? 3);
+const AUTO_COLLECT_HOURS = Number(process.env.AUTO_COLLECT_HOURS ?? 6);
 const REFRESH_AFTER = (AUTO_COLLECT_HOURS > 0 ? Math.min(AUTO_COLLECT_HOURS, 6) : 6) * 60 * 60 * 1000; // older: refresh in the background
 
 // Collects again in the background once the jobs are older than AUTO_COLLECT_HOURS, checking every
@@ -441,6 +442,7 @@ export function createApp(deps: AppDeps = {}) {
   // and req.ip (sign-in rate limit) are right. Off locally, where there's no proxy.
   if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
   app.use(express.json());
+  app.use("/api", (_req, _res, next) => { lastActivity = Date.now(); next(); });
 
   // Match results per person and filter set (ranking depends on each person's resume), kept 10 minutes.
   const cache = new Map<string, { data: MatchesResponse; at: number }>();
@@ -920,18 +922,27 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       .then((r) => { if (r.sent || r.skipped) console.log(`Daily emails: ${r.sent} sent, ${r.skipped} with nothing new`); })
       .catch((err) => console.warn(`Daily emails failed: ${(err as Error).message}`));
     setTimeout(round, 90_000);
-    setInterval(round, 10 * 60_000).unref();
+    setInterval(round, 60 * 60_000).unref(); // once an hour is enough: each person's email is due in one hour of the day
     console.log("Daily emails: on");
   }
   // Background Gmail checking. INBOX_CHECK_MINUTES (default 3); 0 turns it off.
+  // Background Gmail checks: every INBOX_CHECK_MINUTES (default 3) while someone is using JobMatch,
+  // otherwise once an hour. The free database (Neon) only stops counting compute time after 5 idle
+  // minutes, so checking every 3 minutes around the clock used up its monthly allowance.
   const every = Number(process.env.INBOX_CHECK_MINUTES ?? 3);
   if (googleConfig() && every > 0) {
-    const round = () => (app.locals.checkAllInboxes as () => Promise<{ users: number; added: number }>)()
-      .then((r) => { if (r.added) console.log(`Background Gmail check: ${r.added} new job emails for ${r.users} people`); })
-      .catch((err) => console.warn(`Background Gmail check failed: ${(err as Error).message}`));
+    let lastIdleRound = 0;
+    const round = () => {
+      const active = Date.now() - lastActivity < 30 * 60_000;
+      if (!active && Date.now() - lastIdleRound < 60 * 60_000) return;
+      if (!active) lastIdleRound = Date.now();
+      return (app.locals.checkAllInboxes as () => Promise<{ users: number; added: number }>)()
+        .then((r) => { if (r.added) console.log(`Background Gmail check: ${r.added} new job emails for ${r.users} people`); })
+        .catch((err) => console.warn(`Background Gmail check failed: ${(err as Error).message}`));
+    };
     setTimeout(round, 30_000); // first round shortly after starting
     setInterval(round, every * 60_000).unref();
-    console.log(`Gmail: checking connected inboxes every ${every} minutes`);
+    console.log(`Gmail: checking connected inboxes every ${every} minutes while JobMatch is in use, hourly otherwise`);
   }
   // Shown in the hosting logs, so a wrong Google setting is easy to spot.
   const g = googleConfig();

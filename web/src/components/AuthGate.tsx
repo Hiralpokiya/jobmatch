@@ -20,6 +20,8 @@ export function AuthGate({ children }: Props) {
   const [user, setUser] = useState<AuthUser | null | undefined>(undefined); // undefined = still checking
   const [google, setGoogle] = useState(false);
   const [waking, setWaking] = useState(false);
+  const [down, setDown] = useState<string | null>(null); // the server answered with an error (e.g. its database is paused)
+  const [tries, setTries] = useState(0);
 
   useEffect(() => {
     // Ask "who am I?" until the server really answers. While it's waking up or restarting (free hosting),
@@ -32,8 +34,15 @@ export function AuthGate({ children }: Props) {
           if (r.ok) {
             const body = await r.json();
             if (stopped) return;
+            setDown(null);
             setGoogle(!!body.google);
             setUser(body.user ?? null);
+            return;
+          }
+          // Waking up / restarting: 502, 503, 504. Anything else is a real error: say so instead of waiting.
+          if (![502, 503, 504].includes(r.status)) {
+            const body = await r.json().catch(() => ({}));
+            if (!stopped) setDown(typeof body.error === "string" ? body.error : `The server answered ${r.status}.`);
             return;
           }
         } catch {
@@ -58,7 +67,7 @@ export function AuthGate({ children }: Props) {
       stopped = true;
       window.fetch = realFetch;
     };
-  }, []);
+  }, [tries]);
 
   function signedIn(u: AuthUser) {
     if (window.location.pathname === "/login") window.history.replaceState(null, "", "/");
@@ -71,6 +80,17 @@ export function AuthGate({ children }: Props) {
     setUser(null);
   }
 
+  if (down) {
+    return (
+      <div className="auth-loading" role="alert">
+        <div className="auth-down">
+          <b>JobMatch can't reach its database right now.</b>
+          <span className="muted">{down}</span>
+          <button type="button" className="btn" onClick={() => { setDown(null); setWaking(false); setTries((n) => n + 1); }}>Try again</button>
+        </div>
+      </div>
+    );
+  }
   if (user === undefined) return <div className="auth-loading" aria-busy="true">{waking ? "Waking up JobMatch… (up to a minute)" : "Loading…"}</div>;
   if (!user) return <LoginPage google={google} onSignedIn={signedIn} />;
   return <>{children(user, signOut)}</>;
