@@ -35,7 +35,7 @@ import { pgProfileStore, profileRouter, type ProfileStore } from "./profile.js";
 import { boardFromUrl, greenhouseId, jobUrlKey } from "./urls.js";
 import { collectAdzuna, type AdzunaSearch } from "./sources/adzuna.js";
 import { type Collected } from "./jobCache.js";
-import { layeredJobStore, pgJobStore } from "./jobStore.js";
+import { layeredJobStore, pgJobStore, withAttempts } from "./jobStore.js";
 import { clearedCookie, pgUserStore, type User, type UserStore } from "./auth.js";
 import { prepareFacts } from "./filters.js";
 import { extractSkills } from "./keywords.js";
@@ -77,12 +77,33 @@ const REFRESH_AFTER = (AUTO_COLLECT_HOURS > 0 ? Math.min(AUTO_COLLECT_HOURS, 6) 
 
 // Collects again in the background once the jobs are older than AUTO_COLLECT_HOURS, checking every
 // 10 minutes (so a restart or a sleeping server catches up soon after). Returns the timer.
+// Automatic collections (the timer, and a visit to old jobs) don't start right after a collection that
+// never finished: that usually means it crashed the server (out of memory), and starting it again on
+// every restart is a crash loop. They wait 6 hours; "Run collector" can still start one any time.
+const CRASH_BACKOFF = 6 * 3_600_000;
+let warnedCrash = 0;
+async function mayAutoCollect(): Promise<boolean> {
+  const unfinished = await jobStore().unfinishedAttempt?.().catch(() => null);
+  if (!unfinished || Date.now() - unfinished.getTime() > CRASH_BACKOFF) return true;
+  if (Date.now() - warnedCrash > 3_600_000) {
+    warnedCrash = Date.now();
+    console.warn(`Auto-collect paused: the collection started ${unfinished.toISOString()} never finished (the server probably ran out of memory). Trying again after ${new Date(unfinished.getTime() + CRASH_BACKOFF).toISOString()}, or click Run collector.`);
+  }
+  return false;
+}
+function autoCollect(why: string) {
+  void (async () => {
+    if (collecting || !(await mayAutoCollect())) return;
+    console.log(why);
+    await collectNow();
+  })().catch((err) => console.warn(`Background collection failed: ${(err as Error).message}`));
+}
+
 export function startAutoCollect(hours = AUTO_COLLECT_HOURS): NodeJS.Timeout | null {
   if (!(hours > 0)) return null;
   const check = () => {
     if (collecting || !collected || Date.now() - collected.at < hours * 3_600_000) return;
-    console.log(`Auto-collect: jobs are ${((Date.now() - collected.at) / 3_600_000).toFixed(1)} hours old, collecting`);
-    void collectNow().catch((err) => console.warn(`Auto-collect failed: ${(err as Error).message}`));
+    autoCollect(`Auto-collect: jobs are ${((Date.now() - collected.at) / 3_600_000).toFixed(1)} hours old, collecting`);
   };
   setTimeout(check, 60_000).unref(); // shortly after starting
   console.log(`Auto-collect: new jobs every ${hours} hours`);
@@ -92,7 +113,7 @@ export function startAutoCollect(hours = AUTO_COLLECT_HOURS): NodeJS.Timeout | n
 // One database pool for the job store and embedding cache (created on first use).
 let sharedPool: ReturnType<typeof createPool> | null = null;
 const pool = () => (sharedPool ??= createPool());
-const jobStore = () => layeredJobStore(pgJobStore(pool()));
+const jobStore = () => layeredJobStore(withAttempts(pool(), pgJobStore(pool())));
 export const liveEmbed = (apiKey: string) => openAIEmbed(apiKey, fetch, pgEmbedCache(pool()));
 // The text a job is scored on: title + the start of the description (the role and requirements are near
 // the top; shorter text = cheaper and faster to score thousands of jobs).
@@ -139,6 +160,19 @@ function compactJobs(jobs: Job[], previous?: Map<string, Job>) {
 function collectNow(): Promise<Collected> {
   collecting ??= (async () => {
     const started = Date.now();
+    await jobStore().startAttempt?.().catch(() => {});
+    try {
+      return await collectOnce(started);
+    } catch (err) {
+      await jobStore().endAttempt?.().catch(() => {}); // failed cleanly (not a crash): fine to try again
+      throw err;
+    }
+  })().finally(() => { collecting = null; });
+  return collecting;
+}
+
+async function collectOnce(started: number): Promise<Collected> {
+  {
     const companies: Company[] = JSON.parse(await readFile(new URL("../companies.json", import.meta.url), "utf8"));
     // Job boards and Adzuna run at the same time.
     const keys = process.env.ADZUNA_APP_ID && process.env.ADZUNA_APP_KEY
@@ -169,6 +203,7 @@ function collectNow(): Promise<Collected> {
     // Safety net: if the job boards were unreachable (network trouble), this run finds far fewer jobs.
     // Don't let a bad run replace a good collection: keep the old jobs and report the problem.
     if (collected && jobs.length < collected.jobs.length * 0.5) {
+      await jobStore().endAttempt?.().catch(() => {});
       console.warn(`Collection looks broken (${jobs.length} jobs vs ${collected.jobs.length} before; ${errors.length} boards failed). Keeping the previous jobs.`);
       collected = { ...collected, errors: [`Couldn't refresh jobs just now (${errors.length} job boards failed). Showing the last collection.`, ...collected.errors.filter((e) => !e.startsWith("Couldn't refresh"))] };
       return collected;
@@ -184,8 +219,7 @@ function collectNow(): Promise<Collected> {
     await jobStore().save(fresh);
     console.log(`Saved the collection in ${((Date.now() - saveStart) / 1000).toFixed(1)}s`);
     return fresh;
-  })().finally(() => { collecting = null; });
-  return collecting;
+  }
 }
 
 // "memory 210 MB (JS heap 150 of 320 MB)": total memory used, and how full Node's JavaScript heap is.
@@ -262,7 +296,7 @@ export const liveLoader: Loader = async (options, fresh, resume) => {
     if (!collecting) void collectNow().catch((err) => console.warn(`Collection failed: ${(err as Error).message}`));
   } else if (Date.now() - collected.at > REFRESH_AFTER && !collecting) {
     // Old but usable: answer now with what we have, and refresh in the background for next time.
-    void collectNow().catch((err) => console.warn(`Background collection failed: ${(err as Error).message}`));
+    autoCollect("Jobs are old: collecting in the background");
   }
   if (!collected) throw new Error("No jobs collected yet.");
   const { jobs } = collected;

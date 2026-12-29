@@ -7,7 +7,12 @@ import type { Job } from "./models.js";
 
 export interface JobStore {
   load(): Promise<Collected | null>;
-  save(c: Collected): Promise<void>;
+  save(c: Collected): Promise<void>;       // also marks the attempt finished
+  // A collection is starting / ended without saving. unfinishedAttempt: when the last one started,
+  // if it never finished (the server died during it), else null.
+  startAttempt?(): Promise<void>;
+  endAttempt?(): Promise<void>;
+  unfinishedAttempt?(): Promise<Date | null>;
 }
 
 const CHUNK = 1000; // rows per INSERT
@@ -48,9 +53,9 @@ export function pgJobStore(pool: pg.Pool): JobStore {
           );
         }
         await client.query(
-          `INSERT INTO collection_runs (id, collected_at, companies, searches, errors) VALUES (1, $1, $2, $3, $4)
+          `INSERT INTO collection_runs (id, collected_at, companies, searches, errors, attempt_started_at) VALUES (1, $1, $2, $3, $4, NULL)
            ON CONFLICT (id) DO UPDATE SET collected_at = EXCLUDED.collected_at, companies = EXCLUDED.companies,
-             searches = EXCLUDED.searches, errors = EXCLUDED.errors`,
+             searches = EXCLUDED.searches, errors = EXCLUDED.errors, attempt_started_at = NULL`,
           [new Date(c.at), c.companies, c.searches, JSON.stringify(c.errors.slice(0, 200))],
         );
         await client.query("COMMIT");
@@ -60,6 +65,23 @@ export function pgJobStore(pool: pg.Pool): JobStore {
       } finally {
         client.release();
       }
+    },
+  };
+}
+
+// Added to pgJobStore: the "collection in progress" marker lives in the one collection_runs row.
+export function withAttempts(pool: pg.Pool, store: JobStore): JobStore {
+  return {
+    ...store,
+    async startAttempt() {
+      await pool.query("UPDATE collection_runs SET attempt_started_at = now() WHERE id = 1");
+    },
+    async endAttempt() {
+      await pool.query("UPDATE collection_runs SET attempt_started_at = NULL WHERE id = 1");
+    },
+    async unfinishedAttempt() {
+      const { rows } = await pool.query("SELECT attempt_started_at FROM collection_runs WHERE id = 1");
+      return rows[0]?.attempt_started_at ? new Date(rows[0].attempt_started_at) : null;
     },
   };
 }
@@ -80,11 +102,18 @@ export function layeredJobStore(primary: JobStore, backup: JobStore = fileJobSto
       }
       return backup.load();
     },
+    // The disk copy is written only when the database save fails. Writing it every time turned all
+    // ~13,000 jobs into one 100+ MB string at the end of each collection, enough to crash a 512 MB server.
     async save(c) {
-      await Promise.all([
-        primary.save(c).catch((err) => console.warn(`Couldn't save jobs to the database: ${(err as Error).message}`)),
-        backup.save(c).catch(() => {}),
-      ]);
+      try {
+        await primary.save(c);
+      } catch (err) {
+        console.warn(`Couldn't save jobs to the database: ${(err as Error).message}`);
+        await backup.save(c).catch(() => {});
+      }
     },
+    startAttempt: primary.startAttempt?.bind(primary),
+    endAttempt: primary.endAttempt?.bind(primary),
+    unfinishedAttempt: primary.unfinishedAttempt?.bind(primary),
   };
 }

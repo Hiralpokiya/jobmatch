@@ -32,7 +32,7 @@ const FETCHERS: Record<Company["ats"], Fetcher> = {
   workday: workday.fetchJobs,
 };
 
-const BOARDS_AT_ONCE = 8; // fetch 8 company boards at the same time instead of one by one
+const BOARDS_AT_ONCE = 4; // 4 company boards at the same time (each full board is a big download; memory is tight)
 
 export interface Timing {
   name: string;
