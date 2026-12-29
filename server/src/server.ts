@@ -308,6 +308,7 @@ export const liveLoader: Loader = async (options, fresh, resume) => {
     if (filtered.size >= 50) filtered.clear();
     // Companies the collector couldn't read are for the logs, not the Jobs page (see collectNow).
     base = buildMatches(jobs, collected.companies, [], options);
+    base.updatedAt = new Date(collected.at).toISOString(); // when these jobs were collected (not when this page was built)
     base.searches = collected.searches;
     filtered.set(key, base);
   }
