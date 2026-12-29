@@ -60,9 +60,10 @@ export interface Match {
   workType: WorkType;    // remote / hybrid / onsite
   minYears: number | null; // years the posting asks for, if it says
   role: RoleCategory;
-  score?: number;        // combined fit score (similarity + skills), higher = better fit
+  score?: number;
+  percentile?: number;  // 0-100: share of today's matches this job scores above        // combined fit score (similarity + skills), higher = better fit
   similarity?: number;   // raw AI text similarity to the resume
-  skills?: { matched: number; total: number; missing: string[] }; // the job's known tools vs your resume
+  skills?: { matched: number; total: number; missing: string[]; found?: string[] }; // found = the ones on your resume // the job's known tools vs your resume
   fit?: "strong" | "good" | "possible"; // score shown as a label, relative to today's list
 }
 

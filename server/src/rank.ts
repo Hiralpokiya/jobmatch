@@ -64,18 +64,23 @@ export async function rankMatches(
       ...m,
       score: Number(score.toFixed(3)),
       similarity: similarity[i] === null ? undefined : Number(similarity[i]!.toFixed(3)),
-      skills: { matched: report.matched.length, total, missing: report.missing },
+      skills: { matched: report.matched.length, total, missing: report.missing, found: report.matched },
     };
   });
   scored.sort((a, b) => b.score - a.score);
 
   const labels = fitLabels(scored.map((m) => m.score));
+  // "Better than 92% of today's jobs": how many score lower (ties share the same number).
+  const n = scored.length;
+  const firstAt = new Map<number, number>();
+  scored.forEach((m, i) => { if (!firstAt.has(m.score)) firstAt.set(m.score, i); });
+  const percentile = (score: number) => (n > 1 ? Math.round((100 * (n - 1 - firstAt.get(score)!)) / (n - 1)) : 100);
   const ORDER = { strong: 0, good: 1, possible: 2 } as const;
   return scored
     .map((m, i) => {
       // Never call it "Strong" when the job names 4+ tools and you have fewer than half of them.
       const weakSkills = m.skills.total >= 4 && m.skills.matched / m.skills.total < 0.5;
-      return { ...m, fit: labels[i] === "strong" && weakSkills ? ("good" as const) : labels[i] };
+      return { ...m, fit: labels[i] === "strong" && weakSkills ? ("good" as const) : labels[i], percentile: percentile(m.score) };
     })
     // A downgraded job moves below the Strong ones, so the list order agrees with the labels.
     .sort((a, b) => ORDER[a.fit] - ORDER[b.fit] || b.score - a.score);

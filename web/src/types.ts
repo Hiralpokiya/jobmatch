@@ -18,8 +18,9 @@ export interface Match {
   minYears: number | null;
   role: string;
   score?: number;
+  percentile?: number;  // 0-100: share of today's matches this job scores above
   similarity?: number;
-  skills?: { matched: number; total: number; missing: string[] }; // the job's known tools vs your resume
+  skills?: { matched: number; total: number; missing: string[]; found?: string[] }; // the job's known tools vs your resume (found = on it)
   fit?: Fit;
 }
 

@@ -34,7 +34,7 @@ function rescore(resumeText: string) {
     // A posting that names no skills we recognise can't show it fits you, so it ranks below real matches.
     const coverage = jobSkills.length ? matched.length / jobSkills.length : 0.2;
     if (d) d.keywords = { ...d.keywords, matched, missing, coverage: Number(coverage.toFixed(2)) };
-    return { ...m, score: Number(coverage.toFixed(3)), skills: { matched: matched.length, total: jobSkills.length, missing } };
+    return { ...m, score: Number(coverage.toFixed(3)), skills: { matched: matched.length, total: jobSkills.length, missing, found: matched } };
   });
   scored.sort((a, b) => b.score - a.score);
   const n = scored.length;
@@ -44,7 +44,8 @@ function rescore(resumeText: string) {
     let fit: Match["fit"] = i < strong ? "strong" : i >= possibleFrom ? "possible" : "good";
     // The demo has no AI similarity, so "Strong" also needs at least half of the job's skills.
     if (fit === "strong" && (m.skills.total === 0 || m.skills.matched / m.skills.total < 0.5)) fit = "good";
-    return { ...m, fit };
+    const first = scored.findIndex((x) => x.score === m.score);
+    return { ...m, fit, percentile: n > 1 ? Math.round((100 * (n - 1 - first)) / (n - 1)) : 100 };
   });
   const order = { strong: 0, good: 1, possible: 2 } as const;
   matches.sort((a, b) => order[a.fit ?? "possible"] - order[b.fit ?? "possible"] || (b.score ?? 0) - (a.score ?? 0));
