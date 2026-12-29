@@ -259,3 +259,15 @@ export interface FullEmail {
 export async function fetchEmailMessage(id: number): Promise<FullEmail> {
   return json(await fetch(`/api/inbox/${id}/message`));
 }
+
+// Daily "new matches" email
+export interface DigestSettings { enabled: boolean; hour: number; timeZone: string; sentAt: string | null; available: boolean; to: string }
+export async function fetchDigest(): Promise<DigestSettings> {
+  return json(await fetch("/api/digest"));
+}
+export async function saveDigest(s: { enabled: boolean; hour: number; timeZone: string }): Promise<DigestSettings> {
+  return json(await fetch("/api/digest", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s) }));
+}
+export async function sendTestDigest(): Promise<{ ok: true; to: string; subject: string }> {
+  return json(await fetch("/api/digest/test", { method: "POST" }));
+}

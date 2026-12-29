@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { deleteAccount, fetchProfile, fetchResumeById, fetchResumes, saveProfile } from "../api";
 import type { Profile } from "../types";
+import { DailyEmail } from "./DailyEmail";
 
 type Key = keyof Profile;
 const SECTIONS: { title: string; fields: { key: Key; label: string; type?: string; placeholder?: string }[] }[] = [
@@ -205,6 +206,7 @@ export function ProfilePage({ onRedoSetup }: { onRedoSetup?: () => void }) {
           <button type="button" className="btn" onClick={onRedoSetup}>Redo setup</button>
         </section>
       )}
+      {import.meta.env.VITE_DEMO !== "true" && <DailyEmail />}
       {import.meta.env.VITE_DEMO !== "true" && <DeleteAccount />}
     </form>
   );

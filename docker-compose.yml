@@ -21,5 +21,6 @@ services:
       - ./db/010_job_store.sql:/docker-entrypoint-initdb.d/010_job_store.sql:ro
       - ./db/011_user_settings.sql:/docker-entrypoint-initdb.d/011_user_settings.sql:ro
       - ./db/012_onboarding.sql:/docker-entrypoint-initdb.d/012_onboarding.sql:ro
+      - ./db/013_digest.sql:/docker-entrypoint-initdb.d/013_digest.sql:ro
 volumes:
   pgdata:

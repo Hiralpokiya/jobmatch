@@ -17,3 +17,4 @@ server/resume.json
 
 # Vite temp files
 *.timestamp-*.mjs
+dist-demo/

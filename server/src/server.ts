@@ -46,7 +46,8 @@ import { googleConfig, type GoogleConfig } from "./google.js";
 import { aiLimit, aiLimitConfig, pgAiUsageStore, type AiLimitConfig, type AiUsageStore } from "./aiLimit.js";
 import { connectedUsers, pgInboxStore, syncInbox, syncOnce, type InboxStore } from "./inbox.js";
 import { inboxRouter } from "./inboxRoutes.js";
-import { pgSettingsStore, settingsRouter, type SettingsStore } from "./settings.js";
+import { cleanFilters, pgSettingsStore, settingsRouter, type SettingsStore } from "./settings.js";
+import { isDue, isTimeZone, pgDigestStore, pickNew, renderDigest, resendSender, type DigestStore, type SendEmail } from "./digest.js";
 import { profileFromResume } from "./resumeProfile.js";
 import { loadSecretBox, type SecretBox } from "./secretBox.js";
 
@@ -361,6 +362,9 @@ export interface AppDeps {
   inbox?: (userId: number) => InboxStore;
   connectedUsers?: () => Promise<{ id: number; email: string }[]>; // people with Gmail connected
   settings?: (userId: number) => SettingsStore;
+  digest?: DigestStore;            // daily new-matches email settings
+  sendEmail?: SendEmail | null;    // null = email not set up (no RESEND_API_KEY)
+  appUrl?: string;                 // links in emails
   secretBox?: () => Promise<SecretBox>;   // encrypts the Gmail refresh token
   users?: UserStore;
   currentUser?: CurrentUser;     // tests: a fixed user instead of looking up the session cookie
@@ -533,6 +537,86 @@ export function createApp(deps: AppDeps = {}) {
     return hit.data;
   }
 
+  // ---- Daily "new matches" email ----
+  const digestStore = () => deps.digest ?? pgDigestStore(db());
+  const sendEmail: SendEmail | null = deps.sendEmail !== undefined ? deps.sendEmail
+    : process.env.RESEND_API_KEY ? resendSender(process.env.RESEND_API_KEY) : null;
+  const appUrl = (deps.appUrl ?? process.env.PUBLIC_URL ?? process.env.RENDER_EXTERNAL_URL ?? "http://localhost:5173").replace(/\/+$/, "");
+
+  // Your saved filters and resume, minus jobs you applied to: what's new since `since`.
+  async function digestFor(user: User, filters: unknown, since: Date) {
+    const [data, apps] = await Promise.all([
+      getData(user, cleanFilters(filters) ?? DEFAULT_OPTIONS),
+      applicationsFor(user.id).list().catch(() => []),
+    ]);
+    const applied = appliedMatcher(apps, jobUrlKey);
+    const fresh = pickNew(data.matches.filter((m) => !applied(m)), since);
+    const all = data.matches.filter((m) => !applied(m) && m.postedAt && new Date(m.postedAt) >= since && (!m.fit || m.fit !== "possible")).length;
+    return renderDigest({ name: user.name, jobs: fresh, more: Math.max(0, all - fresh.length), appUrl });
+  }
+  const DAY = 24 * 3_600_000;
+  // Since the last email (looking back at most 2 days), or the last 24 hours for the first one.
+  const sinceFor = (sentAt: Date | null, now: Date) =>
+    new Date(sentAt ? Math.max(sentAt.getTime(), now.getTime() - 2 * DAY) : now.getTime() - DAY);
+
+  app.get("/api/digest", async (_req, res) => {
+    try {
+      res.json({ ...(await digestStore().get(userOf(res).id)), available: !!sendEmail, to: userOf(res).email });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+  app.put("/api/digest", express.json(), async (req, res) => {
+    const { enabled, hour, timeZone } = req.body ?? {};
+    if (typeof enabled !== "boolean" || !Number.isInteger(hour) || hour < 0 || hour > 23 || !isTimeZone(timeZone)) {
+      return res.status(400).json({ error: "Expected enabled (true/false), hour (0-23) and a time zone" });
+    }
+    try {
+      await digestStore().save(userOf(res).id, { enabled, hour, timeZone });
+      res.json({ ...(await digestStore().get(userOf(res).id)), available: !!sendEmail, to: userOf(res).email });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+  // "Send me one now": a few a day, so a stuck button can't flood your inbox.
+  const testSends = new Map<number, number[]>();
+  app.post("/api/digest/test", async (_req, res) => {
+    const user = userOf(res);
+    if (!sendEmail) return res.status(503).json({ error: "Email isn't set up on this server (RESEND_API_KEY)." });
+    const recent = (testSends.get(user.id) ?? []).filter((t) => Date.now() - t < DAY);
+    if (recent.length >= 5) return res.status(429).json({ error: "That's 5 test emails today. Try again tomorrow." });
+    testSends.set(user.id, [...recent, Date.now()]);
+    try {
+      const { filters } = await settingsFor(user.id).get();
+      const email = await digestFor(user, filters, new Date(Date.now() - DAY));
+      await sendEmail({ to: user.email, ...email });
+      res.json({ ok: true, to: user.email, subject: email.subject });
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+  // One round: everyone whose hour it is. The server runs it every 10 minutes; tests call it directly.
+  app.locals.sendDigests = async (now = new Date()) => {
+    if (!sendEmail) return { sent: 0, skipped: 0 };
+    let sent = 0, skipped = 0;
+    for (const u of await digestStore().enabledUsers()) {
+      if (!isDue(u, now)) continue;
+      try {
+        const user: User = { id: u.id, email: u.email, name: u.name, hasPassword: false, hasGoogle: false };
+        const email = await digestFor(user, u.filters, sinceFor(u.sentAt, now));
+        // Nothing new: no email (but count today as done, so it doesn't try again every 10 minutes).
+        if (email.subject !== "No new job matches today") {
+          await sendEmail({ to: u.email, ...email });
+          sent++;
+        } else skipped++;
+        await digestStore().markSent(u.id, now);
+      } catch (err) {
+        console.warn(`Daily email for user ${u.id} failed: ${(err as Error).message}`);
+      }
+    }
+    return { sent, skipped };
+  };
+
   app.get("/api/matches", async (req, res) => {
     try {
       const user = userOf(res);
@@ -690,6 +774,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(`Keep-awake: visiting ${publicUrl}/health every 10 minutes`);
   }
   startAutoCollect();
+  // Daily new-matches emails (only when RESEND_API_KEY is set).
+  if (process.env.RESEND_API_KEY) {
+    const round = () => (app.locals.sendDigests as () => Promise<{ sent: number; skipped: number }>)()
+      .then((r) => { if (r.sent || r.skipped) console.log(`Daily emails: ${r.sent} sent, ${r.skipped} with nothing new`); })
+      .catch((err) => console.warn(`Daily emails failed: ${(err as Error).message}`));
+    setTimeout(round, 90_000);
+    setInterval(round, 10 * 60_000).unref();
+    console.log("Daily emails: on");
+  }
   // Background Gmail checking. INBOX_CHECK_MINUTES (default 3); 0 turns it off.
   const every = Number(process.env.INBOX_CHECK_MINUTES ?? 3);
   if (googleConfig() && every > 0) {
