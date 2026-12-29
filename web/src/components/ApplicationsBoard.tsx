@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { addApplication, fetchApplications, moveApplication } from "../api";
 import { companyColor } from "../jobInfo";
+import { InterviewPrep } from "./InterviewPrep";
 import { STATUSES, STATUS_LABELS, type Application, type Status } from "../types";
 
 type Tab = "all" | Status;
@@ -45,7 +46,7 @@ function exportCsv(rows: Application[]) {
   URL.revokeObjectURL(link.href);
 }
 
-export function ApplicationsBoard() {
+export function ApplicationsBoard({ prepId, onPrepClosed }: { prepId?: number | null; onPrepClosed?: () => void } = {}) {
   const [apps, setApps] = useState<Application[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -53,6 +54,7 @@ export function ApplicationsBoard() {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("latest");
   const [adding, setAdding] = useState(false);
+  const [prepFor, setPrepFor] = useState<number | null>(prepId ?? null); // interview prep page open for this application
 
   useEffect(() => {
     fetchApplications()
@@ -92,6 +94,9 @@ export function ApplicationsBoard() {
     : `${counts[tab]} ${STATUS_LABELS[tab].toLowerCase()}.`;
 
   if (loading) return <div className="state">Loading applications…</div>;
+
+  const prepApp = prepFor !== null ? apps.find((a) => a.id === prepFor) : undefined;
+  if (prepApp) return <InterviewPrep app={prepApp} onBack={() => { setPrepFor(null); onPrepClosed?.(); }} />;
 
   return (
     <div className="tracker">
@@ -161,6 +166,9 @@ export function ApplicationsBoard() {
                   </a>
                 ) : <span className="muted">No resume recorded</span>}
               </div>
+              {(a.status === "interview" || a.status === "offer") ? (
+                <button type="button" className="btn app-prep" onClick={() => setPrepFor(a.id)} title="Prepare for this interview">Prepare</button>
+              ) : <span className="app-prep-space" aria-hidden="true" />}
               <select className={`app-status status-${a.status}`} aria-label={`Status of ${a.title} at ${a.company}`} value={a.status} onChange={(e) => move(a.id, e.target.value as Status)}>
                 {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
               </select>

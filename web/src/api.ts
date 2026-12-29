@@ -1,4 +1,4 @@
-import type { Application, ConfirmedSkill, Connection, JobFull, Profile, FilterOptions, JobsPage, KeywordReport, TailorResult, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status, InboxResponse, SyncResult, Sort } from "./types";
+import type { Application, ConfirmedSkill, Connection, JobFull, Profile, FilterOptions, JobsPage, KeywordReport, TailorResult, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status, InboxResponse, SyncResult, Sort, Prep } from "./types";
 
 // Calls our Express API. "/api/..." is forwarded to port 4000 by Vite (see vite.config.ts).
 // Your filter choices as URL params: ?levels=entry,mid&countries=United States&posted=168 ...
@@ -267,4 +267,14 @@ export async function fetchDigest(): Promise<DigestSettings> {
 }
 export async function saveDigest(s: { enabled: boolean; hour: number; timeZone: string }): Promise<DigestSettings> {
   return json(await fetch("/api/digest", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s) }));
+}
+
+// Interview prep: null = not made yet
+export async function fetchPrep(applicationId: number): Promise<Prep | null> {
+  const res = await fetch(`/api/applications/${applicationId}/prep`);
+  if (res.status === 404) return null;
+  return json(res);
+}
+export async function makePrep(applicationId: number): Promise<Prep> {
+  return json(await fetch(`/api/applications/${applicationId}/prep`, { method: "POST" }));
 }

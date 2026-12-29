@@ -24,5 +24,6 @@ services:
       - ./db/013_digest.sql:/docker-entrypoint-initdb.d/013_digest.sql:ro
       - ./db/014_email_body_check.sql:/docker-entrypoint-initdb.d/014_email_body_check.sql:ro
       - ./db/015_collection_attempt.sql:/docker-entrypoint-initdb.d/015_collection_attempt.sql:ro
+      - ./db/016_interview_prep.sql:/docker-entrypoint-initdb.d/016_interview_prep.sql:ro
 volumes:
   pgdata:

@@ -246,3 +246,15 @@ export interface SyncResult {
   sortedByAI: number;
   hidden: number;
 }
+
+// Interview prep (made from the job description and your resume; quotes are checked against the resume)
+export interface Prep {
+  role: string;
+  requirements: { skill: string; evidence: string | null; strength: "strong" | "some" | "gap" }[];
+  technical: { question: string; tip: string }[];
+  behavioral: { question: string; story: string | null }[];
+  review: { topic: string; why: string }[];
+  ask: string[];
+  hadDescription: boolean;
+  createdAt: string;
+}

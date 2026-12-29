@@ -24,6 +24,8 @@ const skillsIn = (text: string) => PATTERNS.filter(([, re]) => re.test(text)).ma
 
 // Same idea as the server: share of the job's skills on the resume, labels by position in the list,
 // and never "Strong" when the job names 4+ tools and fewer than half are on the resume.
+const demoPreps = new Set<number>(); // demo: preps "made" in this visit
+
 function rescore(resumeText: string) {
   const have = new Set(skillsIn(resumeText));
   const scored = matches.map((m) => {
@@ -312,6 +314,33 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
     };
     applications.push(a);
     return ok(a, 201);
+  }
+  // Interview prep: a sample (the real one is made by AI from the job description and your resume).
+  const prepMatch = p.match(/^\/api\/applications\/(\d+)\/prep$/);
+  if (prepMatch) {
+    const id = Number(prepMatch[1]);
+    if (method === "POST") demoPreps.add(id);
+    if (!demoPreps.has(id)) return new Response(JSON.stringify({ error: "No prep yet" }), { status: 404, headers: { "Content-Type": "application/json" } });
+    return ok({
+      role: "Builds and runs backend services for a large marketplace platform (sample prep: the real one is made by AI from the job and your resume).",
+      requirements: [
+        { skill: "Java or TypeScript services", evidence: "Built REST APIs in Node.js and TypeScript", strength: "strong" },
+        { skill: "AWS", evidence: "Deployed services on AWS (Lambda, S3)", strength: "some" },
+        { skill: "Distributed systems", evidence: null, strength: "gap" },
+      ],
+      technical: [
+        { question: "Design a rate limiter for a public API.", tip: "Start with token bucket; mention where you'd store counters (Redis) and how you'd test it." },
+        { question: "How do you make an API endpoint idempotent?", tip: "Idempotency keys; tie it to the REST APIs on your resume." },
+      ],
+      behavioral: [
+        { question: "Tell me about a time you disagreed with a teammate.", story: "Built REST APIs in Node.js and TypeScript" },
+        { question: "Tell me about a time you failed.", story: null },
+      ],
+      review: [{ topic: "Distributed systems basics", why: "Named in the job; not on the resume. Review consistency, retries and queues." }],
+      ask: ["What does a typical first project look like for a new grad on this team?", "How is on-call shared?", "How do you measure success in the first 90 days?"],
+      hadDescription: true,
+      createdAt: new Date().toISOString(),
+    });
   }
   const appMatch = p.match(/^\/api\/applications\/(\d+)$/);
   if (appMatch && method === "PATCH") {

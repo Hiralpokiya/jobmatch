@@ -80,6 +80,7 @@ export default function App({ user, onSignOut }: AppProps) {
   // Apply flow: "opened" = you clicked Apply and went to the posting; "asking" = the pop-up is showing.
   const [applyJob, setApplyJob] = useState<{ match: Match; step: "opened" | "asking" } | null>(null);
   const [applyMsg, setApplyMsg] = useState<string | null>(null);
+  const [prepId, setPrepId] = useState<number | null>(null); // interview prep opened from an Inbox email
 
   // The JobMatch extension: installed? "Fill applications JobMatch opens" on? Checked on load and
   // whenever you come back to this tab (you may have just switched it on in the side panel).
@@ -330,9 +331,13 @@ export default function App({ user, onSignOut }: AppProps) {
             <ResumesPage onActiveChanged={() => setData(null)} />
           </>
         ) : page === "inbox" ? (
-          <InboxPage latestId={inboxStatus?.latestId ?? null} lastSyncAt={inboxStatus?.lastSyncAt ?? null} />
+          <InboxPage
+            latestId={inboxStatus?.latestId ?? null}
+            lastSyncAt={inboxStatus?.lastSyncAt ?? null}
+            onPrepare={(id) => { setPrepId(id); setPage("applications"); window.history.pushState(null, "", PATHS.applications ?? "/"); }}
+          />
         ) : page === "applications" ? (
-          <ApplicationsBoard />
+          <ApplicationsBoard key={prepId ?? "board"} prepId={prepId} onPrepClosed={() => setPrepId(null)} />
         ) : openJobId && openMatch ? (
           <JobPage match={openMatch} onBack={() => openJob(null)} onApply={quickApply} onTailor={setApplyFor} message={applyMsg} />
         ) : openJobId && data ? (

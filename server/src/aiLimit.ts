@@ -5,7 +5,7 @@ import type { NextFunction, Request, Response } from "express";
 import type pg from "pg";
 import type { User } from "./auth.js";
 
-export type AiKind = "tailor" | "answers" | "inbox";
+export type AiKind = "tailor" | "answers" | "inbox" | "prep";
 
 export interface AiUsageStore {
   // Adds one use and returns the new count for today. Done in one statement, so two
@@ -54,7 +54,7 @@ export function aiLimit(store: AiUsageStore, kind: AiKind, config: AiLimitConfig
       const used = await store.increment(user.id, kind);
       if (used > config.perDay) {
         await store.undo(user.id, kind);
-        const what = kind === "tailor" ? "resume tailorings" : "AI answer drafts";
+        const what = kind === "tailor" ? "resume tailorings" : kind === "prep" ? "interview preps" : "AI answer drafts";
         return void res.status(429).json({ error: `Daily limit reached: ${config.perDay} ${what} per day. It resets at midnight.` });
       }
       res.on("finish", () => {

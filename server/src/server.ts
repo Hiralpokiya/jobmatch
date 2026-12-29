@@ -47,6 +47,7 @@ import { aiLimit, aiLimitConfig, pgAiUsageStore, type AiLimitConfig, type AiUsag
 import { connectedUsers, pgInboxStore, syncInbox, syncOnce, type InboxStore } from "./inbox.js";
 import { inboxRouter } from "./inboxRoutes.js";
 import { cleanFilters, pgSettingsStore, settingsRouter, type SettingsStore } from "./settings.js";
+import { makePrep, pgPrepStore, type PrepStore } from "./prep.js";
 import { isDue, isTimeZone, pgDigestStore, pickNew, renderDigest, resendSender, type DigestStore, type SendEmail } from "./digest.js";
 import { profileFromResume } from "./resumeProfile.js";
 import { loadSecretBox, type SecretBox } from "./secretBox.js";
@@ -397,6 +398,7 @@ export interface AppDeps {
   inbox?: (userId: number) => InboxStore;
   connectedUsers?: () => Promise<{ id: number; email: string }[]>; // people with Gmail connected
   settings?: (userId: number) => SettingsStore;
+  prep?: (userId: number) => PrepStore; // interview prep pages
   digest?: DigestStore;            // daily new-matches email settings
   sendEmail?: SendEmail | null;    // null = email not set up (no RESEND_API_KEY)
   appUrl?: string;                 // links in emails
@@ -489,6 +491,44 @@ export function createApp(deps: AppDeps = {}) {
       res.json({ deleted: true });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  // ---- Interview prep (one per application; made by AI, checked against your resume) ----
+  const prepFor = deps.prep ?? ((id: number) => pgPrepStore(db(), id));
+  const appIdOf = (raw: string) => (/^\d{1,12}$/.test(raw) ? Number(raw) : null);
+  app.get("/api/applications/:id/prep", async (req, res) => {
+    const id = appIdOf(req.params.id);
+    if (!id) return res.status(400).json({ error: "invalid id" });
+    try {
+      const prep = await prepFor(userOf(res).id).get(id);
+      prep ? res.json(prep) : res.status(404).json({ error: "No prep yet" });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+  app.post("/api/applications/:id/prep", aiLimit(aiUsage, "prep", aiLimits), async (req, res) => {
+    const user = userOf(res);
+    const id = appIdOf(req.params.id);
+    if (!id) return res.status(400).json({ error: "invalid id" });
+    try {
+      const application = (await applicationsFor(user.id).list()).find((a) => a.id === id);
+      if (!application) return res.status(404).json({ error: "No such application" });
+      const chat = (deps.chat ?? liveChat)();
+      if (!chat) return res.status(503).json({ error: "AI isn't set up on this server (OPENAI_API_KEY)." });
+      // The resume used for this application, else the one you match with.
+      const resume = application.resume
+        ? (await resumesFor(user.id).get(application.resume.id))?.content ?? null
+        : await activeResumeText(resumesFor(user.id));
+      if (!resume) return res.status(400).json({ error: "Add a resume first (Resumes page)." });
+      const job = application.source && application.externalId
+        ? await (deps.lookupJob ?? liveLookup)(`${application.source}:${application.externalId}`).catch(() => null)
+        : null;
+      const prep = await makePrep(chat, { title: application.title, company: application.company, description: job?.description ?? "" }, resume);
+      await prepFor(user.id).save(id, prep);
+      res.json(prep);
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
     }
   });
 

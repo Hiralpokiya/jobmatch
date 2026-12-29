@@ -25,9 +25,10 @@ function ago(iso: string): string {
 interface Props {
   latestId?: number | null;   // from the every-minute status check: when it changes, new mail arrived
   lastSyncAt?: string | null;
+  onPrepare?: (applicationId: number) => void; // "Prepare for this interview" -> the prep page on Applications
 }
 
-export function InboxPage({ latestId = null, lastSyncAt = null }: Props) {
+export function InboxPage({ latestId = null, lastSyncAt = null, onPrepare }: Props) {
   const [data, setData] = useState<InboxResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -201,6 +202,9 @@ export function InboxPage({ latestId = null, lastSyncAt = null }: Props) {
       ) : e.application ? (
         <p className="mail-link"><span>About your application: <b>{e.application.company}</b> · {e.application.title}</span></p>
       ) : null}
+      {e.application && onPrepare && (e.category === "interview" || e.category === "assessment") && (
+        <button type="button" className="btn mail-prep" onClick={() => onPrepare(e.application!.id)}>Prepare for this interview →</button>
+      )}
     </li>
   );
 

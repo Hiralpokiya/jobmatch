@@ -854,3 +854,47 @@ a.app-resume:hover { text-decoration: underline; }
   .fit-head strong { font-size: 16px; }
   .fit-ring { width: 60px; height: 60px; }
 }
+
+/* ---- Interview prep ---- */
+.app-prep { padding: 6px 14px; font-size: 13px; }
+.app-prep-space { display: inline-block; width: 0; }
+.prep { max-width: 860px; }
+.prep-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; gap: 12px; }
+.prep-top-actions { display: flex; gap: 8px; }
+.prep-head h1 { margin: 4px 0 0; font: 600 30px "Space Grotesk", sans-serif; }
+.prep-head .muted { margin: 2px 0 10px; }
+.prep-kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #3451b2; }
+.prep-role { font-size: 16px; padding: 12px 16px; border-left: 3px solid #3451b2; background: #f3f5fc; border-radius: 0 8px 8px 0; }
+.prep-empty { margin-top: 18px; padding: 22px; border: 1px dashed #c4c9cf; border-radius: 12px; background: #fff; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.prep-note { padding: 10px 14px; border-radius: 8px; background: #fff8c5; color: #4d3800; font-size: 14px; }
+.prep-section { margin-top: 26px; }
+.prep-section h2 { font: 600 19px "Space Grotesk", sans-serif; margin: 0 0 12px; }
+.prep-section h2 .muted { font: 400 14px Inter, sans-serif; }
+.prep-reqs { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.req { padding: 12px 14px; border-radius: 10px; border: 1px solid #d0d7de; background: #fff; display: flex; flex-direction: column; gap: 6px; }
+.req-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.req-tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.req-strong { border-color: #b7e1c1; background: #f4fbf6; } .req-strong .req-tag { background: #dafbe1; color: #1a7f37; }
+.req-some { border-color: #c8d1f0; background: #f6f8fe; }     .req-some .req-tag { background: #ddf4ff; color: #0969da; }
+.req-gap { border-style: dashed; }                              .req-gap .req-tag { background: #fff1e5; color: #9a4f00; }
+.req-quote { font-size: 13px; color: #3f4249; font-style: italic; }
+.prep-qs { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 12px; }
+.prep-qs li { padding-left: 4px; } .prep-qs b { display: block; margin-bottom: 3px; } .prep-qs span { color: #3f4249; font-size: 14px; }
+.prep-review, .prep-ask { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+@media print {
+  .no-print, .sidebar, nav { display: none !important; }
+  .prep { max-width: none; }
+}
+/* Applications rows: room for the "Prepare" button (empty cell when there's no interview) */
+.app-row { grid-template-columns: 36px minmax(0, 1fr) 120px minmax(0, 200px) 92px 150px; }
+@media (max-width: 860px) {
+  .app-row { grid-template-columns: 36px minmax(0, 1fr) 140px; }
+  .app-prep { grid-column: 2; justify-self: start; }
+  .app-prep-space { display: none; }
+}
+@media (max-width: 600px) {
+  .app-row { grid-template-columns: 36px minmax(0, 1fr); }
+}
+
+.mail-prep { margin: 0 0 12px 62px; padding: 6px 14px; font-size: 13px; }
+@media (max-width: 600px) { .mail-prep { margin-left: 14px; } }
