@@ -126,3 +126,14 @@ export function pgStore(pool: pg.Pool, userId: number): ApplicationsStore {
     },
   };
 }
+
+// Jobs you've applied to (or moved past that: interview, offer, rejected) are hidden from the Jobs list.
+// "Saved" and "Referral asked" stay: you haven't applied yet.
+export const DONE: Status[] = ["applied", "interview", "offer", "rejected"];
+export function appliedMatcher(apps: Application[], urlKey: (url: string) => string | null) {
+  const done = apps.filter((a) => DONE.includes(a.status));
+  const ids = new Set(done.flatMap((a) => (a.source && a.externalId ? [`${a.source}:${a.externalId}`] : [])));
+  const urls = new Set(done.flatMap((a) => { const k = urlKey(a.url); return k ? [k] : []; }));
+  return (m: { id: string; url: string; postings?: { url: string }[] }) =>
+    ids.has(m.id) || [m.url, ...(m.postings ?? []).map((p) => p.url)].some((u) => { const k = urlKey(u); return !!k && urls.has(k); });
+}

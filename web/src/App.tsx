@@ -216,7 +216,8 @@ export default function App({ user, onSignOut }: AppProps) {
     if (!match || !applied) return; // "Not yet": nothing saved, the job stays in your list
     try {
       await saveApplication(match, "applied");
-      setApplyMsg("Added to Applications.");
+      setApplyMsg("Added to Applications. It won't show in Jobs any more.");
+      void refreshQuietly();
     } catch (err) {
       setApplyMsg((err as Error).message);
     }
@@ -234,6 +235,27 @@ export default function App({ user, onSignOut }: AppProps) {
       setLoading(false);
     }
   }
+
+  // Reloads the current page of jobs without the spinner (e.g. after you applied somewhere).
+  async function refreshQuietly() {
+    try {
+      setData(await fetchMatches(false, filters, listPage, sort, PAGE_SIZE));
+    } catch {
+      // keep what's shown
+    }
+  }
+  // Coming back to this tab (maybe after applying with the extension): drop jobs you've applied to.
+  useEffect(() => {
+    if (page !== "matches") return;
+    let last = Date.now();
+    const onShow = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < 15_000) return;
+      last = Date.now();
+      void refreshQuietly();
+    };
+    document.addEventListener("visibilitychange", onShow);
+    return () => document.removeEventListener("visibilitychange", onShow);
+  }, [page, filters, listPage, sort]);
 
   // While the server collects in the background, check back every 15 s (quietly, no spinner) and
   // swap in the new jobs once it's done.
@@ -364,6 +386,12 @@ export default function App({ user, onSignOut }: AppProps) {
                   Apply to {selected.size}
                 </button>
               </div>
+            )}
+            {!!data.hiddenApplied && (
+              <p className="muted applied-hidden">
+                {data.hiddenApplied} job{data.hiddenApplied === 1 ? "" : "s"} you applied to {data.hiddenApplied === 1 ? "is" : "are"} hidden. They're on the{" "}
+                <button type="button" className="link-btn" onClick={() => { setPage("applications"); window.history.pushState(null, "", PATHS.applications ?? "/"); }}>Applications</button> page.
+              </p>
             )}
             <Pagination page={data.page ?? 1} pageSize={data.pageSize ?? PAGE_SIZE} total={data.total ?? data.matches.length} onPage={goToPage} disabled={loading} />
             {data.errors.length > 0 && (

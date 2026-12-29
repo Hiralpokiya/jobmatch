@@ -807,3 +807,7 @@ a.app-resume:hover { text-decoration: underline; }
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
 }
 .queue-text { flex: 1; min-width: 200px; }
+
+/* "3 jobs you applied to are hidden" under the job list */
+.applied-hidden { font-size: 13px; margin: 0; }
+.link-btn { background: none; border: 0; padding: 0; font: inherit; color: #3451b2; text-decoration: underline; cursor: pointer; }

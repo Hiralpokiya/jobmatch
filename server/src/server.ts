@@ -23,7 +23,7 @@ import { embedKey, knownVectorsByKey, openAIEmbed, pgEmbedCache, warmVectors } f
 import { rankMatches } from "./rank.js";
 import { fitForScore } from "./fit.js";
 import { scorePastedJob, type PastedJob, type ScoreResult } from "./score.js";
-import { pgStore, type ApplicationsStore } from "./applications.js";
+import { appliedMatcher, pgStore, type ApplicationsStore } from "./applications.js";
 import { applicationsRouter } from "./applicationsRoutes.js";
 import { createPool, migrate } from "./db.js";
 import { pgResumeStore, type ResumeStore } from "./resumes.js";
@@ -535,13 +535,21 @@ export function createApp(deps: AppDeps = {}) {
 
   app.get("/api/matches", async (req, res) => {
     try {
-      const { allJobs: _all, matches, ...data } = await getData(userOf(res), parseFilterOptions(req.query), req.query.refresh === "1");
+      const user = userOf(res);
+      const [{ allJobs: _all, matches: all, ...data }, apps] = await Promise.all([
+        getData(user, parseFilterOptions(req.query), req.query.refresh === "1"),
+        applicationsFor(user.id).list().catch(() => []),
+      ]);
+      // Jobs you already applied to don't take up space here (they're on the Applications page).
+      const applied = appliedMatcher(apps, jobUrlKey);
+      const matches = all.filter((m) => !applied(m));
+      const hiddenApplied = all.length - matches.length;
       // One page of jobs (?page=1&pageSize=10&sort=strongNew), sorted on the server. Without pageSize: all of them.
       const sorted = sortMatches(matches, parseSort(req.query.sort));
       const size = Math.min(100, Math.max(1, Number.parseInt(String(req.query.pageSize ?? ""), 10) || sorted.length || 1));
       const pages = Math.max(1, Math.ceil(sorted.length / size));
       const page = Math.min(pages, Math.max(1, Number.parseInt(String(req.query.page ?? "1"), 10) || 1));
-      res.json({ ...data, matches: sorted.slice((page - 1) * size, page * size), total: sorted.length, page, pageSize: size });
+      res.json({ ...data, matches: sorted.slice((page - 1) * size, page * size), total: sorted.length, page, pageSize: size, hiddenApplied });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }

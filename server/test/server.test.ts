@@ -132,3 +132,33 @@ describe("saved filters", () => {
     }
   });
 });
+
+describe("jobs you applied to leave the Jobs list", () => {
+  const jobs = ["A", "B", "C", "D", "E"].map((l) => ({ ...job(`Junior Software Engineer ${l}`), url: `https://jobs.lever.co/acme/${l}` }));
+  const app = (apps: { status: string; source: string | null; externalId: string | null; url: string }[]) =>
+    createApp({
+      ...testDeps(),
+      load: (async (o) => buildMatches(jobs, 1, [], o)) as Loader,
+      applications: () => ({ list: async () => apps as never, create: async () => { throw new Error("x"); }, updateStatus: async () => null, attachResume: async () => null }),
+    });
+  const titles = (body: { matches: { title: string }[] }) => body.matches.map((m) => m.title.slice(-1)).sort().join("");
+
+  it("hides applied (and later stages), keeps saved and referral-asked", async () => {
+    const body = (await get(app([
+      { status: "applied", source: "greenhouse", externalId: "Junior Software Engineer A", url: "https://elsewhere" },
+      { status: "interview", source: "greenhouse", externalId: "Junior Software Engineer B", url: "https://elsewhere" },
+      { status: "saved", source: "greenhouse", externalId: "Junior Software Engineer C", url: "https://elsewhere" },
+      { status: "referral_asked", source: "greenhouse", externalId: "Junior Software Engineer D", url: "https://elsewhere" },
+    ]), "/api/matches?pageSize=10")).body;
+    expect(titles(body)).toBe("CDE");
+    expect(body).toMatchObject({ total: 3, hiddenApplied: 2 });
+  });
+
+  it("also matches by link (applications added by hand, or from the extension)", async () => {
+    const body = (await get(app([
+      { status: "applied", source: "manual", externalId: null, url: "https://jobs.lever.co/acme/E/apply?lever-source=x" },
+    ]), "/api/matches?pageSize=10")).body;
+    expect(titles(body)).toBe("ABCD");
+    expect(body.hiddenApplied).toBe(1);
+  });
+});

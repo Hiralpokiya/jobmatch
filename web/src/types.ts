@@ -39,6 +39,7 @@ export interface MatchesResponse {
   pageSize?: number;
   pendingScores?: number;  // jobs still being scored in the background
   collecting?: boolean; // a collection is running on the server; the page checks back
+  hiddenApplied?: number; // jobs left out because you already applied to them
 }
 
 export type Sort = "fit" | "strongNew" | "newest";
