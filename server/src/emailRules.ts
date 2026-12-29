@@ -22,13 +22,26 @@ export function looksJobRelated(e: EmailHead): boolean {
   return JOB_SENDERS.test(e.fromEmail) || JOB_WORDS.test(`${e.subject}\n${e.snippet}`) || JOB_WORDS.test(e.fromName);
 }
 
+// The ways companies say no. Also checked in the full text of "thank you for applying" emails (bodyCategory).
+const REJECTION_PHRASES = [
+  "unfortunately", "regret to inform", "not (be )?moving forward", "not to (move|go) forward", "will not be (moving|proceeding|advancing)",
+  "decided (to|not to) (move|go|proceed) (forward )?with (other|another)", "(decided to )?(pursue|proceed|move forward) with (other|another) (candidate|applicant)s?",
+  "not selected", "were not selected", "no longer (being )?considered", "(position|role|job) has been filled", "filled the (position|role)",
+  "pursue other candidates", "other candidates whose", "another (candidate|applicant)( whose)?", "(more|most) closely (fit|match|align)",
+  "not (a|the right) (fit|match) (for|at) this time", "unable to offer you", "won't be (moving|proceeding)",
+];
+const REJECTION = new RegExp(`\\b(${REJECTION_PHRASES.join("|")})\\b`, "i");
+// For a whole email, only phrases that clearly mean "no" (confirmations can say "Unfortunately, due to
+// the volume of applications we can't reply to everyone").
+const REJECTION_IN_BODY = new RegExp(`\\b(${REJECTION_PHRASES.filter((p) => p !== "unfortunately").join("|")})\\b`, "i");
+
 // Checked in this order; the first rule that matches wins. Rejections come before "applied"
 // because "Thank you for applying ... unfortunately" is a rejection.
 // Rules marked "needs proof" only count when the email also looks job-related (see above).
 const NEEDS_PROOF = new Set<Category>(["verification", "reminder", "job_alert", "recruiter", "interview", "assessment", "rejection"]);
 const RULES: [Category, RegExp][] = [
   ["verification", /\b(verify (your )?(email|account)|verification code|confirm your (email|account)|one[- ]time (code|passcode)|security code|activate your account)\b/i],
-  ["rejection", /\b(unfortunately|not (be )?moving forward|decided to (move|go) forward with other|not selected|no longer (being )?considered|position has been filled|will not be proceeding|pursue other candidates|regret to inform|other candidates whose)\b/i],
+  ["rejection", REJECTION],
   ["offer", /\b(offer letter|pleased to (extend|offer)|extend (you )?an offer|job offer|offer of employment)\b/i],
   ["assessment", /\b(assessment|coding (challenge|test|exercise)|online assessment|hackerrank|codesignal|codility|take[- ]home|technical (test|challenge))\b/i],
   ["interview", /\b(interview|phone screen|schedule (a|your) (call|time|chat)|availability for a (call|chat)|meet with (the|our) team|next steps? in (the|our) (process|hiring))\b/i],
@@ -47,6 +60,17 @@ export function classifyByRules(e: EmailHead): Category | null {
   }
   // Job-alert senders send many emails with varied subjects.
   if (/(jobalerts|jobs-noreply|alerts?@|jobs@(linkedin|indeed)|@(indeed|glassdoor|ziprecruiter)\.)/i.test(e.fromEmail)) return "job_alert";
+  return null;
+}
+
+// Reading the whole email (only for "applied" ones, see inbox.ts): only a clear rejection or offer
+// changes the category. Interview words are not trusted here: a confirmation often says
+// "if you're selected for an interview, we'll contact you".
+const OFFER = /\b(offer letter|pleased to (extend|offer)|extend (you )?an offer|offer of employment)\b/i;
+export function bodyCategory(text: string): Category | null {
+  const t = text.slice(0, 6000);
+  if (OFFER.test(t)) return "offer";
+  if (REJECTION_IN_BODY.test(t)) return "rejection";
   return null;
 }
 

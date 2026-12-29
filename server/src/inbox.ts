@@ -3,7 +3,8 @@
 // application's status (e.g. Applied -> Rejected), remembering the old status so you can undo it.
 import type pg from "pg";
 import type { ApplicationsStore, Status } from "./applications.js";
-import { CATEGORIES, classifyByRules, looksJobRelated, matchApplication, statusAfterEmail, type Category, type EmailHead } from "./emailRules.js";
+import { htmlToReadableText } from "./text.js";
+import { CATEGORIES, bodyCategory, classifyByRules, looksJobRelated, matchApplication, statusAfterEmail, type Category, type EmailHead } from "./emailRules.js";
 import { accessTokenFor, gmailClient, GmailError, type GmailMessage } from "./gmail.js";
 import type { GoogleConfig } from "./google.js";
 import type { ChatFn } from "./tailor.js";
@@ -54,6 +55,9 @@ export interface InboxStore {
   markAllRead(): Promise<void>;
   clearChange(id: number): Promise<void>;         // after Undo
   hide(ids: number[]): Promise<void>;             // mark as not job-related (kept so it isn't fetched again)
+  toRecheck(limit: number): Promise<InboxEmail[]>; // "applied" emails whose full text hasn't been checked yet
+  markBodyChecked(ids: number[]): Promise<void>;
+  recategorize(id: number, category: Category, applicationId: number | null, change: InboxEmail["statusChange"]): Promise<void>;
 }
 
 function fromRow(r: Record<string, any>): InboxEmail {
@@ -133,6 +137,23 @@ export function pgInboxStore(pool: pg.Pool, userId: number): InboxStore {
     },
     async markAllRead() {
       await pool.query("UPDATE emails SET is_read = true WHERE user_id = $1 AND NOT is_read", [userId]);
+    },
+    async toRecheck(limit) {
+      const { rows } = await pool.query(`${SELECT} WHERE e.user_id = $1 AND e.category = 'applied' AND NOT e.body_checked
+          AND e.received_at > now() - interval '60 days' ORDER BY e.received_at LIMIT $2`, [userId, limit]);
+      return rows.map(fromRow);
+    },
+    async markBodyChecked(ids) {
+      if (ids.length) await pool.query("UPDATE emails SET body_checked = true WHERE user_id = $1 AND id = ANY($2)", [userId, ids]);
+    },
+    async recategorize(id, category, applicationId, change) {
+      await pool.query(
+        `UPDATE emails SET category = $3, application_id = COALESCE($4, application_id), is_read = false,
+           status_from = CASE WHEN $5::text IS NULL THEN status_from ELSE $5 END,
+           status_to   = CASE WHEN $6::text IS NULL THEN status_to   ELSE $6 END
+         WHERE user_id = $1 AND id = $2`,
+        [userId, id, category, applicationId, change?.from ?? null, change?.to ?? null],
+      );
     },
     async hide(ids) {
       if (ids.length) await pool.query("UPDATE emails SET category = 'ignored' WHERE user_id = $1 AND id = ANY($2)", [userId, ids]);
@@ -275,6 +296,43 @@ export async function syncInbox(d: SyncDeps): Promise<SyncResult> {
     });
   }
   await d.inbox.insert(rows);
+
+  // 3. "Thank you for applying" emails can be rejections further down ("...another candidate has been
+  //    selected"). Read each one's full text once (new ones, and older ones from the last 60 days) and
+  //    look for a clear rejection or offer. The text is only checked here, never stored.
+  const recheck = await d.inbox.toRecheck(25);
+  const texts = await mapLimit(recheck, 3, async (e) => {
+    try {
+      const full = await gmail.full(e.gmailId);
+      return full.text || htmlToReadableText(full.html ?? "");
+    } catch {
+      return null; // try again next time
+    }
+  });
+  for (let k = 0; k < recheck.length; k++) {
+    const e = recheck[k];
+    const text = texts[k];
+    if (text === null) continue;
+    const category = bodyCategory(text);
+    if (category) {
+      const head = { fromName: e.fromName, fromEmail: e.fromEmail, subject: e.subject, snippet: e.snippet };
+      const app = (e.application && apps.find((a) => a.id === e.application!.id)) || matchApplication(head, new Date(e.receivedAt), apps);
+      let change: InboxEmail["statusChange"] = null;
+      if (app) {
+        const before = app.status;
+        const next = statusAfterEmail(category, before);
+        const updated = next ? await d.applications.updateStatus(app.id, next) : null;
+        if (next && updated) {
+          change = { from: before, to: next };
+          moved.push({ company: app.company, title: app.title, ...change });
+          apps = apps.map((a) => (a.id === app.id ? updated : a));
+        }
+      }
+      await d.inbox.recategorize(e.id, category, app?.id ?? null, change);
+    }
+  }
+  await d.inbox.markBodyChecked(recheck.filter((_, k) => texts[k] !== null).map((e) => e.id));
+
   await d.inbox.markSynced();
   return { added: rows.filter((r) => r.category !== "ignored").length, moved, sortedByAI, hidden: junk.length };
 }

@@ -130,6 +130,7 @@ describe("AI sorting", () => {
 function memoryInbox(sealed: string | null): InboxStore & { rows: (NewEmail & { id: number; isRead: boolean })[] } {
   let account = sealed ? { email: "me@gmail.com", sealedToken: sealed, lastSyncAt: null as string | null } : null;
   const rows: (NewEmail & { id: number; isRead: boolean })[] = [];
+  const checked = new Set<number>();
   const view = (r: (typeof rows)[number]): InboxEmail => ({ ...r, receivedAt: r.receivedAt.toISOString(), application: r.applicationId ? { id: r.applicationId, company: "", title: "", status: "applied" } : null });
   return {
     rows,
@@ -149,6 +150,14 @@ function memoryInbox(sealed: string | null): InboxStore & { rows: (NewEmail & { 
     async markAllRead() { rows.forEach((r) => (r.isRead = true)); },
     async clearChange(id) { const r = rows.find((x) => x.id === id); if (r) r.statusChange = null; },
     async hide(ids) { rows.forEach((r) => { if (ids.includes(r.id)) r.category = "ignored"; }); },
+    async toRecheck(limit) { return rows.filter((r) => r.category === "applied" && !checked.has(r.id)).slice(0, limit).map(view); },
+    async markBodyChecked(ids) { ids.forEach((id) => checked.add(id)); },
+    async recategorize(id, category, applicationId, change) {
+      const r = rows.find((x) => x.id === id)!;
+      r.category = category;
+      r.applicationId = applicationId ?? r.applicationId;
+      if (change) r.statusChange = change;
+    },
   };
 }
 
@@ -213,7 +222,8 @@ describe("syncInbox", () => {
     expect(apps.find((a) => a.id === 1)!.status).toBe("rejected");  // applied -> (confirmation, no change) -> rejected
     expect(apps.find((a) => a.id === 2)!.status).toBe("interview");
     expect(result.moved.map((m) => `${m.company}:${m.from}->${m.to}`)).toEqual(["Robinhood:applied->rejected", "Stripe:applied->interview"]);
-    expect(calls.every((u) => !u.includes("format=full"))).toBe(true); // never downloads full messages
+    // full text only for the "thank you for applying" email (m1), to look for a hidden rejection
+    expect(calls.filter((u) => u.includes("format=full")).map((u) => u.match(/messages\/(\w+)/)![1])).toEqual(["m1"]);
     expect(calls.filter((u) => u.includes("format=metadata"))).toHaveLength(5);
 
     // second sync: nothing new, nothing fetched again
@@ -221,6 +231,36 @@ describe("syncInbox", () => {
     const second = await syncInbox({ inbox, applications: memoryApps(apps), google: GOOGLE, box, fetchFn: again.fn, chat: null, allowAI: async () => true });
     expect(second.added).toBe(0);
     expect(again.calls.filter((u) => u.includes("format=metadata"))).toHaveLength(0);
+    expect(again.calls.filter((u) => u.includes("format=full"))).toHaveLength(0); // m1 was checked once already
+  });
+
+  it("finds a rejection hidden in a \"thank you for applying\" email (REPAY)", async () => {
+    const box = secretBox(randomBytes(32));
+    const inbox = memoryInbox(box.seal("refresh-token"));
+    const apps: Application[] = [{ id: 7, company: "REPAY", title: "Data Scientist", url: "https://x/7", source: null, externalId: null, status: "applied", referralContact: null, notes: null, appliedAt: null, createdAt: "2026-12-20T00:00:00Z", updatedAt: "2026-12-20T00:00:00Z", resume: null }];
+    const body = "Dear Hiral, Thank you for your interest in the Data Scientist position. Although your background and credentials are quite impressive, another candidate whose qualifications appear to more closely fit our current needs has been selected.";
+    const confirm = "We received your application. Unfortunately, due to the volume we can't reply to everyone. If you're selected for an interview, we'll be in touch.";
+    const b64 = (t: string) => Buffer.from(t).toString("base64").replace(/\+/g, "-").replace(/\//g, "_");
+    const msgs: Record<string, { subject: string; snippet: string; body: string; from: string }> = {
+      r1: { from: "repay@myworkday.com", subject: "Thank You for Applying with REPAY!", snippet: "Dear Hiral , Thank you for your interest in the Data Scientist position.", body },
+      r2: { from: '"Acme Careers" <no-reply@greenhouse.io>', subject: "Thank you for applying to Acme", snippet: "We received your application", body: confirm },
+    };
+    const fn = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "access" }));
+      if (url.includes("/messages?")) return new Response(JSON.stringify({ messages: Object.keys(msgs).map((id) => ({ id })) }));
+      const m = url.match(/\/messages\/(\w+)\?/)!;
+      const x = msgs[m[1]];
+      const headers = [{ name: "From", value: x.from }, { name: "Subject", value: x.subject }];
+      if (url.includes("format=full")) return new Response(JSON.stringify({ payload: { mimeType: "text/plain", headers, body: { data: b64(x.body) } } }));
+      return new Response(JSON.stringify({ id: m[1], threadId: `t-${m[1]}`, snippet: x.snippet, internalDate: String(Date.parse("2026-12-29T08:56:00Z")), payload: { headers } }));
+    }) as typeof fetch;
+    const result = await syncInbox({ inbox, applications: memoryApps(apps), google: GOOGLE, box, fetchFn: fn, chat: null, allowAI: async () => true });
+    expect(inbox.rows.find((r) => r.gmailId === "r1")?.category).toBe("rejection");
+    expect(inbox.rows.find((r) => r.gmailId === "r1")?.statusChange).toEqual({ from: "applied", to: "rejected" });
+    expect(apps[0].status).toBe("rejected");
+    expect(result.moved).toEqual([{ company: "REPAY", title: "Data Scientist", from: "applied", to: "rejected" }]);
+    expect(inbox.rows.find((r) => r.gmailId === "r2")?.category).toBe("applied"); // "Unfortunately, we can't reply to everyone" is not a no
   });
 
   it("cleans up non-job emails saved by older rules (the Domino's reminder)", async () => {
