@@ -38,6 +38,7 @@ async function getJson(app, path) {
 
 // ---- opening the job ----
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg?.type?.startsWith("auto")) return false; // auto-apply: autosubmit.js answers
   handle(msg).then(sendResponse, (err) => sendResponse({ ok: false, error: err.message || String(err) }));
   return true; // answer comes later
 });
@@ -45,7 +46,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 async function handle(msg) {
   if (!Q.APPS[msg?.app]) return { ok: false, error: "Unknown JobMatch site" };
   if (msg.type === "status") {
-    return { ok: true, version: chrome.runtime.getManifest().version, autoFill: await autoFillOn() };
+    return { ok: true, version: chrome.runtime.getManifest().version, autoFill: await autoFillOn(), autoSubmit: true };
   }
   if (msg.type === "apply") {
     if (!(await autoFillOn())) return { ok: false, needsSetup: true, error: "Turn on auto-fill in the JobMatch extension first" };

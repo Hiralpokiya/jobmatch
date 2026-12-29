@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "JobMatch Autofill",
-  "version": "0.6.1",
-  "description": "Side panel for job applications: your match, people you know, and form autofill from your JobMatch profile. Fills applications JobMatch opens; you review and submit.",
+  "version": "0.7.0",
+  "description": "JobMatch: fills job applications from your profile (you review and submit), and optional guarded auto-apply that submits only fully-answered single-page forms without CAPTCHAs.",
   "action": {
     "default_title": "Open JobMatch",
     "default_icon": {

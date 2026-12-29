@@ -18,7 +18,8 @@ import { ProfilePage } from "./components/ProfilePage";
 import { InboxPage } from "./components/InboxPage";
 import { Onboarding } from "./components/Onboarding";
 import { useInboxStatus } from "./useInboxStatus";
-import { applyUrl, applyWithExtension, extensionInstalled, extensionStatus } from "./extension";
+import { applyUrl, applyWithExtension, autoStart, extensionInstalled, extensionStatus } from "./extension";
+import { AutoApplyConfirm, AutoApplyPanel } from "./components/AutoApply";
 import type { AuthUser } from "./components/AuthGate";
 
 // "/jobs/greenhouse%3A123" -> "greenhouse:123"
@@ -85,11 +86,11 @@ export default function App({ user, onSignOut }: AppProps) {
 
   // The JobMatch extension: installed? "Fill applications JobMatch opens" on? Checked on load and
   // whenever you come back to this tab (you may have just switched it on in the side panel).
-  const [ext, setExt] = useState<{ installed: boolean; autoFill: boolean }>({ installed: false, autoFill: false });
+  const [ext, setExt] = useState<{ installed: boolean; autoFill: boolean; autoSubmit?: boolean }>({ installed: false, autoFill: false });
   useEffect(() => {
     const check = () => {
       if (!extensionInstalled()) return setExt({ installed: false, autoFill: false });
-      extensionStatus().then((r) => setExt({ installed: true, autoFill: !!(r.ok && r.autoFill) }));
+      extensionStatus().then((r) => setExt({ installed: true, autoFill: !!(r.ok && r.autoFill), autoSubmit: !!r.autoSubmit }));
     };
     check();
     const t = setTimeout(check, 1000); // the extension's script can arrive a moment after the page
@@ -137,6 +138,20 @@ export default function App({ user, onSignOut }: AppProps) {
     setApplyJob({ match, step: "opened" });
     return true;
   }
+  // Guarded auto-apply: confirm first, then the extension works through the ticked jobs.
+  const [autoConfirm, setAutoConfirm] = useState(false);
+  const [autoRun, setAutoRun] = useState(0); // bumps to show the progress panel
+  async function startAuto(allowAI: boolean) {
+    setAutoConfirm(false);
+    const r = await autoStart([...selected.values()], allowAI);
+    if (!r.ok) {
+      setApplyMsg(r.needsSetup ? "Turn on \"Fill applications JobMatch opens\" in the JobMatch extension (click its icon), then try again." : r.error ?? "Couldn't start.");
+      return;
+    }
+    setSelected(new Map());
+    setAutoRun((n) => n + 1);
+  }
+
   async function applySelected() {
     const [first, ...rest] = [...selected.values()];
     if (!first) return;
@@ -412,9 +427,14 @@ export default function App({ user, onSignOut }: AppProps) {
                   </span>
                 </div>
                 <button type="button" className="chip-reset" onClick={() => setSelected(new Map())}>Clear</button>
-                <button type="button" className="btn btn-primary" onClick={applySelected} disabled={!ext.autoFill}>
+                <button type="button" className="btn" onClick={applySelected} disabled={!ext.autoFill}>
                   Apply to {selected.size}
                 </button>
+                {ext.autoSubmit && (
+                  <button type="button" className="btn btn-primary" onClick={() => setAutoConfirm(true)} disabled={!ext.autoFill} title="Fills and submits the safe ones for you">
+                    Auto-apply to {selected.size}
+                  </button>
+                )}
               </div>
             )}
             {!!data.hiddenApplied && (
@@ -432,6 +452,8 @@ export default function App({ user, onSignOut }: AppProps) {
         </>
         )}
       </main>
+      {autoConfirm && <AutoApplyConfirm jobs={[...selected.values()]} onStart={(ai) => void startAuto(ai)} onClose={() => setAutoConfirm(false)} />}
+      {ext.autoSubmit && <AutoApplyPanel key={autoRun} onFinished={refreshQuietly} />}
       {applyFor && <ApplyDialog match={applyFor} onClose={() => setApplyFor(null)} onGo={(m) => { setApplyFor(null); void quickApply(m); }} />}
       {applyJob?.step === "asking" && (
         <ApplyCheck

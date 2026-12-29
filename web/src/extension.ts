@@ -7,12 +7,25 @@ export interface ExtensionReply {
   error?: string;
   needsSetup?: boolean; // installed, but "Fill applications JobMatch opens" is off
   autoFill?: boolean;
+  autoSubmit?: boolean; // this extension can auto-apply (0.7+)
   version?: string;
+  state?: AutoState | null;
 }
+
+// Auto-apply progress, kept by the extension.
+export interface AutoItem {
+  job: { id: string; url: string; title: string; company: string };
+  status: "waiting" | "filling" | "countdown" | "submitting" | "submitted" | "needs" | "stopped";
+  reasons: string[];
+  tabId: number | null;
+  until: number | null; // countdown end (ms)
+}
+export interface AutoState { allowAI: boolean; running: boolean; stop: boolean; items: AutoItem[] }
 
 export const extensionInstalled = () => !!document.documentElement.dataset.jobmatchExtension;
 
-function ask(type: "status" | "apply", jobs?: unknown[]): Promise<ExtensionReply> {
+type Ask = "status" | "apply" | "autoStart" | "autoStatus" | "autoCancel" | "autoStop" | "autoOpen" | "autoClear";
+function ask(type: Ask, jobs?: unknown[], extra: Record<string, unknown> = {}): Promise<ExtensionReply> {
   if (!extensionInstalled()) return Promise.resolve({ ok: false, error: "not installed" });
   const id = Math.random().toString(36).slice(2);
   return new Promise((resolve) => {
@@ -28,7 +41,7 @@ function ask(type: "status" | "apply", jobs?: unknown[]): Promise<ExtensionReply
       resolve(m as ExtensionReply);
     }
     window.addEventListener("message", onReply);
-    window.postMessage({ source: "jobmatch-app", id, type, jobs }, window.location.origin);
+    window.postMessage({ source: "jobmatch-app", id, type, jobs, ...extra }, window.location.origin);
   });
 }
 
@@ -41,3 +54,12 @@ export const applyUrl = (m: Match) => m.postings?.[0]?.url ?? m.url;
 export function applyWithExtension(matches: Match[]) {
   return ask("apply", matches.map((m) => ({ id: m.id, url: applyUrl(m), title: m.title, company: m.company })));
 }
+
+// Guarded auto-apply (see extension/autosubmit.js).
+const asJobs = (matches: Match[]) => matches.map((m) => ({ id: m.id, url: applyUrl(m), title: m.title, company: m.company }));
+export const autoStart = (matches: Match[], allowAI: boolean) => ask("autoStart", asJobs(matches), { allowAI });
+export const autoStatus = () => ask("autoStatus");
+export const autoCancel = (index: number) => ask("autoCancel", undefined, { index });
+export const autoStop = () => ask("autoStop");
+export const autoOpen = (index: number) => ask("autoOpen", undefined, { index });
+export const autoClear = () => ask("autoClear");

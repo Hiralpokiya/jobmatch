@@ -19,15 +19,31 @@ interface Props {
 export function AuthGate({ children }: Props) {
   const [user, setUser] = useState<AuthUser | null | undefined>(undefined); // undefined = still checking
   const [google, setGoogle] = useState(false);
+  const [waking, setWaking] = useState(false);
 
   useEffect(() => {
-    fetch("/api/auth/me")
-      .then((r) => r.json())
-      .then((body) => {
-        setUser(body.user ?? null);
-        setGoogle(!!body.google);
-      })
-      .catch(() => setUser(null));
+    // Ask "who am I?" until the server really answers. While it's waking up or restarting (free hosting),
+    // it answers 502/503 or not at all: that must not look like "signed out" (and hide Continue with Google).
+    let stopped = false;
+    (async () => {
+      for (let attempt = 0; attempt < 30 && !stopped; attempt++) {
+        try {
+          const r = await fetch("/api/auth/me", { cache: "no-store" });
+          if (r.ok) {
+            const body = await r.json();
+            if (stopped) return;
+            setGoogle(!!body.google);
+            setUser(body.user ?? null);
+            return;
+          }
+        } catch {
+          // no answer yet
+        }
+        if (attempt === 0) setWaking(true);
+        await new Promise((res) => setTimeout(res, Math.min(2000 + attempt * 500, 5000)));
+      }
+      if (!stopped) setUser(null); // gave up after about 2 minutes: show sign-in anyway
+    })();
 
     // If the session ends while you're using the app (expired, or signed out in another tab),
     // the next API call gets 401: go back to the sign-in page instead of showing errors.
@@ -39,6 +55,7 @@ export function AuthGate({ children }: Props) {
       return res;
     };
     return () => {
+      stopped = true;
       window.fetch = realFetch;
     };
   }, []);
@@ -54,7 +71,7 @@ export function AuthGate({ children }: Props) {
     setUser(null);
   }
 
-  if (user === undefined) return <div className="auth-loading" aria-busy="true">Loading…</div>;
+  if (user === undefined) return <div className="auth-loading" aria-busy="true">{waking ? "Waking up JobMatch… (up to a minute)" : "Loading…"}</div>;
   if (!user) return <LoginPage google={google} onSignedIn={signedIn} />;
   return <>{children(user, signOut)}</>;
 }
