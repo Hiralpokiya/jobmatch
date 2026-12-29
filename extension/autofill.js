@@ -27,7 +27,10 @@
     if (labelledBy) for (const id of labelledBy.split(/\s+/)) parts.push(document.getElementById(id)?.innerText || "");
     parts.push(el.getAttribute("aria-label") || "", el.getAttribute("placeholder") || "");
     if (!parts.join("").trim()) parts.push(questionText(el));
-    let text = parts.join(" ");
+    // The same question often comes from two places (its <label> and its aria-label): keep it once,
+    // and drop a part that's already inside a longer one.
+    const unique = [...new Set(parts.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean))];
+    let text = unique.filter((t) => !unique.some((o) => o !== t && o.toLowerCase().includes(t.toLowerCase()))).join(" ");
     // A <select> inside its <label> drags all its option texts along; remove them.
     if (el.tagName === "SELECT") for (const o of el.options) text = text.replace(o.text, " ");
     return text.replace(/\s+/g, " ").trim();

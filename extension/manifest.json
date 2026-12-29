@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "JobMatch Autofill",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Side panel for job applications: your match, people you know, and form autofill from your JobMatch profile. Fills applications JobMatch opens; you review and submit.",
   "action": {
     "default_title": "Open JobMatch",

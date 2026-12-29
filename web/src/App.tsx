@@ -103,7 +103,8 @@ export default function App({ user, onSignOut }: AppProps) {
       setApplyMsg(null);
       const r = await applyWithExtension([match]);
       if (r.ok) {
-        setApplyMsg(`Opened ${match.company}'s application in a new tab. JobMatch fills it in. Check it, submit, then press "I submitted it" on the JobMatch bar.`);
+        // Same as before: when you come back to this tab, "Did you apply?"
+        setApplyJob({ match, step: "opened" });
         return;
       }
     }
@@ -121,15 +122,24 @@ export default function App({ user, onSignOut }: AppProps) {
       return next;
     });
   }
-  async function applySelected() {
-    const jobs = [...selected.values()];
-    const r = await applyWithExtension(jobs);
+  // The rest of the queue: each answer to "Did you apply?" opens the next job.
+  const [queue, setQueue] = useState<Match[]>([]);
+  async function openQueued(match: Match, rest: Match[]): Promise<boolean> {
+    const r = await applyWithExtension([match]);
     if (!r.ok) {
-      setApplyMsg(r.needsSetup ? "Turn on \"Fill applications JobMatch opens\" in the JobMatch extension (click its icon), then try again." : r.error ?? "Couldn't start.");
-      return;
+      setQueue([]);
+      setApplyMsg(r.needsSetup ? "Turn on \"Fill applications JobMatch opens\" in the JobMatch extension (click its icon), then try again." : r.error ?? "Couldn't open the next job.");
+      return false;
     }
-    setSelected(new Map());
-    setApplyMsg(`Opening ${jobs.length} applications one at a time. Each is filled in for you: check it, submit, then press "I submitted it, next job" on the JobMatch bar.`);
+    setQueue(rest);
+    setApplyJob({ match, step: "opened" });
+    return true;
+  }
+  async function applySelected() {
+    const [first, ...rest] = [...selected.values()];
+    if (!first) return;
+    setApplyMsg(null);
+    if (await openQueued(first, rest)) setSelected(new Map());
   }
 
   function startApply(match: Match) {
@@ -210,9 +220,13 @@ export default function App({ user, onSignOut }: AppProps) {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  async function answerApplied(applied: boolean) {
+  async function answerApplied(applied: boolean, keepGoing = true) {
     const match = applyJob?.match;
     setApplyJob(null);
+    // Apply queue: open the next job right away (this click lets the new tab open).
+    const [next, ...rest] = queue;
+    if (next && keepGoing) void openQueued(next, rest);
+    else setQueue([]);
     if (!match || !applied) return; // "Not yet": nothing saved, the job stays in your list
     try {
       await saveApplication(match, "applied");
@@ -404,7 +418,13 @@ export default function App({ user, onSignOut }: AppProps) {
       </main>
       {applyFor && <ApplyDialog match={applyFor} onClose={() => setApplyFor(null)} onGo={startApply} />}
       {applyJob?.step === "asking" && (
-        <ApplyCheck match={applyJob.match} onYes={() => answerApplied(true)} onNo={() => answerApplied(false)} />
+        <ApplyCheck
+          match={applyJob.match}
+          onYes={() => answerApplied(true)}
+          onNo={() => answerApplied(false)}
+          next={queue[0] ? { match: queue[0], left: queue.length } : undefined}
+          onStop={() => answerApplied(false, false)}
+        />
       )}
     </div>
   );
