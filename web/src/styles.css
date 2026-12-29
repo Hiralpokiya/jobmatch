@@ -979,3 +979,6 @@ a.app-resume:hover { text-decoration: underline; }
 .auto-panel.closed ol { display: none; }
 
 .auth-down { display: flex; flex-direction: column; gap: 10px; align-items: center; text-align: center; max-width: 460px; padding: 0 20px; }
+
+.auto-warn { padding: 10px 12px; border-radius: 8px; background: #fff8c5; color: #4d3800; font-size: 14px; }
+.tag-auto { background: #eef2ff; color: #3451b2; }

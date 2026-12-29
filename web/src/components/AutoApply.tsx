@@ -1,7 +1,7 @@
 // Guarded auto-apply: the confirmation before it starts, and the live progress panel.
 // The extension does the work in background tabs; this page shows what's happening and lets you cancel.
 import { useEffect, useRef, useState } from "react";
-import { autoCancel, autoClear, autoOpen, autoStatus, autoStop, type AutoItem, type AutoState } from "../extension";
+import { applyUrl, autoApplicable, autoCancel, autoClear, autoOpen, autoStatus, autoStop, type AutoItem, type AutoState } from "../extension";
 import type { Match } from "../types";
 
 export function AutoApplyConfirm({ jobs, onStart, onClose }: { jobs: Match[]; onStart: (allowAI: boolean) => void; onClose: () => void }) {
@@ -12,6 +12,16 @@ export function AutoApplyConfirm({ jobs, onStart, onClose }: { jobs: Match[]; on
   return (
     <dialog ref={ref} className="modal" aria-labelledby="auto-title" onCancel={onClose}>
       <h2 id="auto-title">Auto-apply to {jobs.length} job{jobs.length === 1 ? "" : "s"}</h2>
+      {(() => {
+        const ok = jobs.filter((j) => autoApplicable(applyUrl(j))).length;
+        return (
+          <p className={ok === jobs.length ? "muted" : "auto-warn"}>
+            {ok === jobs.length
+              ? `All ${jobs.length} link to a company application form.`
+              : `${ok} of ${jobs.length} can be auto-applied. The other ${jobs.length - ok} link to a job board (Adzuna, Workday, iCIMS…) instead of a company application form, so they'll be listed under Needs you with a link to apply yourself.`}
+          </p>
+        );
+      })()}
       <p>JobMatch opens each application in a background tab, fills it from your profile and resume, and submits it <b>only when it's clearly safe</b>:</p>
       <ul className="auto-rules">
         <li>every required question is answered from your profile, and nothing is flagged to check</li>

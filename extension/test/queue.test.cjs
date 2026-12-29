@@ -53,3 +53,11 @@ test("fills each page of the job's tab once", () => {
   assert.equal(Q.shouldFill(state, 7, `${url}#section`), false); // same page
   assert.equal(Q.shouldFill(state, 7, "https://jobs.lever.co/acme/1/apply?step=2"), true);
 });
+
+test("auto-apply only on company application forms", () => {
+  for (const url of ["https://boards.greenhouse.io/acme/jobs/1", "https://job-boards.greenhouse.io/acme/jobs/2", "https://jobs.lever.co/acme/123", "https://jobs.ashbyhq.com/acme/abc", "https://apply.workable.com/acme/j/1", "https://acme.com/careers?gh_jid=5"])
+    assert.equal(Q.autoApplicable(url), true, url);
+  for (const url of ["https://www.adzuna.com/details/123", "https://acme.wd1.myworkdayjobs.com/x/job/1", "https://careers-acme.icims.com/jobs/1", "https://www.linkedin.com/jobs/view/1", "not a url"])
+    assert.equal(Q.autoApplicable(url), false, url);
+  assert.equal(Q.siteOf("https://www.adzuna.com/details/1"), "adzuna.com");
+});

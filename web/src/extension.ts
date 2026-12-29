@@ -63,3 +63,14 @@ export const autoCancel = (index: number) => ask("autoCancel", undefined, { inde
 export const autoStop = () => ask("autoStop");
 export const autoOpen = (index: number) => ask("autoOpen", undefined, { index });
 export const autoClear = () => ask("autoClear");
+
+// Same rule as the extension (queue.js): only company application forms can be auto-applied.
+export function autoApplicable(url: string): boolean {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.toLowerCase();
+    return /^(boards|job-boards)\.greenhouse\.io$/.test(host) || ["jobs.lever.co", "jobs.ashbyhq.com", "apply.workable.com"].includes(host) || u.searchParams.has("gh_jid");
+  } catch {
+    return false;
+  }
+}

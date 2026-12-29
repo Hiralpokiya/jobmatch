@@ -53,8 +53,14 @@ async function handleAuto(msg) {
     return { ok: true };
   }
   if (msg.type === "autoOpen") {
-    const tabId = s.items[Number(msg.index)]?.tabId;
-    if (tabId) await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+    const item = s.items[Number(msg.index)];
+    if (!item) return { ok: false, error: "No such job" };
+    // Its tab if it still has one, else the posting in a new tab.
+    const ok = item.tabId ? await chrome.tabs.update(item.tabId, { active: true }).then(() => true).catch(() => false) : false;
+    if (!ok) {
+      const tab = await chrome.tabs.create({ url: item.job.url, active: true });
+      await updateItem(Number(msg.index), { tabId: tab.id });
+    }
     return { ok: true };
   }
   if (msg.type === "autoClear") {
@@ -113,6 +119,9 @@ async function applyOne(i) {
   const { job } = s.items[i];
   const needs = (reasons) => updateItem(i, { status: "needs", reasons });
 
+  // 0. Only company application forms (Greenhouse, Lever, Ashby, Workable). Others: no tab, just say why.
+  if (!Q.autoApplicable(job.url)) return needs([`Links to ${Q.siteOf(job.url)}, not a company application form: open it and apply there`]);
+
   // 1. Open the application in a background tab.
   await updateItem(i, { status: "filling" });
   const tab = await chrome.tabs.create({ url: formUrl(job.url), active: false });
@@ -129,7 +138,7 @@ async function applyOne(i) {
     for (const k of ["filled", "needsYou", "openQuestions"]) total[k].push(...r.result[k]);
     total.hasFileInput ||= r.result.hasFileInput;
   }
-  if (!total.filled.length && !total.hasFileInput) return needs(["Couldn't find the application form (it may be behind a button or a login)"]);
+  if (!total.filled.length && !total.hasFileInput) return needs(["This page isn't an application form (the form may be behind an Apply button or a login)"]);
   if (total.hasFileInput) {
     const attached = await attachResume(s.app, tab.id, job.url);
     if (!attached) return needs(["Couldn't attach your resume"]);
