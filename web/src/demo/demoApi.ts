@@ -399,6 +399,24 @@ async function handle(url: URL, method: string, body: unknown, headers: Headers)
     if (method === "PUT") profile = { ...(body as typeof profile) };
     return ok(profile);
   }
+  if (p === "/api/ats") {
+    return ok({ score: 74, matched: ["React", "TypeScript", "Node.js"], missing: ["GraphQL"], checks: [
+      { id: "keywords", label: "Job keywords", status: "warn", detail: "Has 3 of the job's 4 keywords (75%). Missing: GraphQL. Add only the ones you've really used." },
+      { id: "title", label: "Job title on your resume", status: "pass", detail: "\"Software Engineer\" appears on your resume." },
+      { id: "contact", label: "Contact details", status: "pass", detail: "Email, phone and LinkedIn are at the top." },
+      { id: "headings", label: "Standard section headings", status: "pass", detail: "Found 4 standard sections." },
+      { id: "dates", label: "Dates", status: "pass", detail: "3 dated entries, all as Mon YYYY." },
+      { id: "metrics", label: "Bullets with numbers", status: "warn", detail: "2 of 7 bullets have a number (29%). Aim for 40%+: users, %, time saved, data size, team size. Only real numbers." },
+      { id: "verbs", label: "Strong action verbs", status: "warn", detail: "1 bullet starts weakly, e.g. \"Worked on the checkout flow\". Start with what you did: Built, Designed, Reduced, Led…" },
+      { id: "length", label: "Length", status: "pass", detail: "430 words, about one page." },
+      { id: "parse", label: "ATS can read the PDF", status: "pass", detail: "Reads back cleanly as text, in order. 1 page." },
+    ] });
+  }
+  if (p === "/api/bullets") {
+    return ok({ dropped: 1, suggestions: [
+      { original: "Worked on the checkout flow in React", improved: "Rebuilt the checkout flow in React", why: "stronger verb" },
+    ] });
+  }
   if (p === "/api/profile/work-history/from-resume") {
     return ok({ workHistory: [
       { title: "Software Engineer", company: "Demo Labs", start: "2025-06", end: "", current: true },

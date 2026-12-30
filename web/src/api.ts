@@ -1,4 +1,4 @@
-import type { Application, ConfirmedSkill, Connection, JobFull, Profile, FilterOptions, JobsPage, KeywordReport, TailorResult, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status, InboxResponse, SyncResult, Sort, Prep, PracticeQuestion, PracticeContext, AnswerFeedback, WorkEntry } from "./types";
+import type { Application, ConfirmedSkill, Connection, JobFull, Profile, FilterOptions, JobsPage, KeywordReport, TailorResult, Match, MatchesResponse, Resume, ResumeStatus, ResumeSummary, ScoreResult, Status, InboxResponse, SyncResult, Sort, Prep, PracticeQuestion, PracticeContext, AnswerFeedback, WorkEntry, AtsReport, BulletSuggestion } from "./types";
 
 // Calls our Express API. "/api/..." is forwarded to port 4000 by Vite (see vite.config.ts).
 // Your filter choices as URL params: ?levels=entry,mid&countries=United States&posted=168 ...
@@ -292,6 +292,14 @@ export async function fetchKeywordsFor(t: TailorTarget): Promise<KeywordReport &
 export async function tailorFor(t: TailorTarget, confirmed: ConfirmedSkill[]): Promise<TailorResult> {
   if (t.id) return tailorJob(t.id, confirmed);
   return json(await fetch("/api/tailor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: t.title, company: t.company, description: t.description, confirmed }) }));
+}
+// ATS check and stronger bullets, for resume text (omit text: your active resume) against a job.
+const targetBody = (t: TailorTarget, text?: string) => JSON.stringify({ ...(t.id ? { jobId: t.id } : { title: t.title, company: t.company, description: t.description }), text });
+export async function atsCheckFor(t: TailorTarget, text?: string): Promise<AtsReport> {
+  return json(await fetch("/api/ats", { method: "POST", headers: { "Content-Type": "application/json" }, body: targetBody(t, text) }));
+}
+export async function bulletsFor(t: TailorTarget, text: string): Promise<{ suggestions: BulletSuggestion[]; dropped: number }> {
+  return json(await fetch("/api/bullets", { method: "POST", headers: { "Content-Type": "application/json" }, body: targetBody(t, text) }));
 }
 // Versions tailored for a job (hidden from the Resumes page)
 export async function fetchTailoredResumes(): Promise<ResumeSummary[]> {

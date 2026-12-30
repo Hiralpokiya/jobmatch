@@ -958,3 +958,43 @@ a.app-resume:hover { text-decoration: underline; }
 .result.warn { background: #fef6e7; color: #7a4b00; border: 1px solid #f5d9a8; }
 
 .auth-down { display: flex; flex-direction: column; gap: 10px; align-items: center; text-align: center; max-width: 460px; padding: 0 20px; }
+
+/* ATS check */
+.ats-panel { display: flex; flex-direction: column; gap: 10px; margin: 8px 0; }
+.ats-head { display: flex; align-items: center; gap: 14px; }
+.ats-head > div:nth-child(2) { flex: 1; }
+.ats-head h3 { margin: 0; font-size: 16px; }
+.ats-head p { margin: 2px 0 0; font-size: 13px; }
+.ats-score { width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: baseline; justify-content: center; padding-top: 18px; box-sizing: border-box; border: 4px solid; flex: none; }
+.ats-score strong { font-size: 20px; }
+.ats-score span { font-size: 10px; color: #57606a; }
+.ats-good { border-color: #2e7d32; color: #1b5e20; }
+.ats-fair { border-color: #d89614; color: #7a4b00; }
+.ats-low { border-color: #c62828; color: #8e1b1b; }
+.ats-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ats-item { display: flex; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid #eaeef2; background: #fff; }
+.ats-item p { margin: 2px 0 0; font-size: 13px; color: #3f4249; }
+.ats-icon { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex: none; color: #fff; }
+.ats-pass .ats-icon { background: #2e7d32; }
+.ats-warn .ats-icon { background: #d89614; }
+.ats-fail .ats-icon { background: #c62828; }
+.ats-word { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #57606a; margin-left: 4px; }
+.ats-open { margin: 10px 0 2px; font-size: 14px; }
+
+/* Stronger bullets */
+.bullets-panel { display: flex; flex-direction: column; gap: 10px; margin: 8px 0; }
+.bullets-head { display: flex; gap: 14px; align-items: flex-start; }
+.bullets-head > div { flex: 1; }
+.bullets-head h3 { margin: 0; font-size: 16px; }
+.bullets-head p { margin: 2px 0 0; font-size: 13px; }
+.bullet-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.bullet-list li { border: 1px solid #eaeef2; border-radius: 10px; background: #fff; }
+.bullet-list li.on { border-color: #9fb3ea; background: #f6f8ff; }
+.bullet-list label { display: flex; gap: 10px; padding: 10px 12px; cursor: pointer; }
+.bullet-list input { margin-top: 3px; accent-color: #3451b2; }
+.bullet-old { margin: 0; font-size: 13px; color: #6b7280; text-decoration: line-through; }
+.bullet-new { margin: 4px 0 0; font-size: 14px; color: #111; }
+.bullet-why { margin: 4px 0 0; font-size: 12px; color: #3451b2; }
+.bullets-panel > .btn, .ats-panel > .btn { align-self: flex-start; }
+.bullet-list label > div { display: flex; flex-direction: column; gap: 2px; }
+.bullet-list label p { margin: 0; }

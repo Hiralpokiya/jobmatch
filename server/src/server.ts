@@ -688,6 +688,7 @@ export function createApp(deps: AppDeps = {}) {
   // AI features count toward the daily limit before they run.
   app.post("/api/jobs/:id/tailor", aiLimit(aiUsage, "tailor", aiLimits));
   app.post("/api/tailor", aiLimit(aiUsage, "tailor", aiLimits));
+  app.post("/api/bullets", aiLimit(aiUsage, "tailor", aiLimits));
   app.post("/api/answers", aiLimit(aiUsage, "answers", aiLimits));
   app.use("/api", forUser((u) => assistRouter({
     lookupJob: deps.lookupJob ?? liveLookup,

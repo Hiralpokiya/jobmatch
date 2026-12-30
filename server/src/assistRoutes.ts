@@ -4,6 +4,8 @@
 //   POST /api/jobs/:id/tailor    -> tailored resume text + flags to double-check
 //   POST /api/tailor/keywords    -> same keyword check for a pasted job { title, company, description }
 //   POST /api/tailor             -> tailor for a pasted job { title, company, description, confirmed }
+//   POST /api/ats                -> ATS checklist + score for resume text { text?, jobId? | title, description }
+//   POST /api/bullets            -> stronger-bullet suggestions { text?, jobId? | title, description }
 //   POST /api/answers            -> AI drafts for open questions { questions, jobId?, company?, title? }
 //   GET  /api/connections        -> how many LinkedIn connections are imported
 //   POST /api/connections        -> import LinkedIn's Connections.csv (replaces the old list)
@@ -14,6 +16,8 @@ import { minYearsRequired } from "./filters.js";
 import { tailorResume, type ChatFn } from "./tailor.js";
 import { parseConnectionsCsv, type ConnectionStore } from "./connections.js";
 import { draftAnswers } from "./answers.js";
+import { atsReport } from "./atsCheck.js";
+import { suggestBullets } from "./bullets.js";
 import type { Job } from "./models.js";
 
 export type JobLookup = (id: string) => Promise<Job | null>;
@@ -112,6 +116,45 @@ export function assistRouter({ lookupJob, chat, connections, activeResume }: Ass
     if (!resume) return void res.status(400).json({ error: "Pick a resume on the Resumes page first." });
     try {
       res.json(await tailorResume(resume, job, chatFn, await confirmedFrom(req.body, resume, job)));
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
+  // The job (a JobMatch job by id, or a pasted one) and the resume text to check (sent, else your active resume).
+  type Target = { ok: true; job: { title: string; company: string; description: string }; text: string } | { ok: false; status: number; error: string };
+  async function targetOf(body: unknown): Promise<Target> {
+    const b = (body ?? {}) as Record<string, unknown>;
+    let job: { title: string; company: string; description: string } | null = null;
+    if (typeof b.jobId === "string" && b.jobId) {
+      const found = await lookupJob(b.jobId);
+      if (!found) return { ok: false, status: 404, error: "Job not found. Click Run collector to load today's jobs." };
+      job = { title: found.title, company: found.company, description: found.description };
+    } else job = pastedJob(body);
+    if (!job) return { ok: false, status: 400, error: "Pick a job or paste its description." };
+    const text = typeof b.text === "string" && b.text.trim().length > 50 ? b.text.slice(0, 30_000) : await readResume();
+    if (!text) return { ok: false, status: 400, error: "Pick a resume on the Resumes page first." };
+    return { ok: true, job, text };
+  }
+
+  router.post("/ats", express.json({ limit: "200kb" }), async (req, res) => {
+    try {
+      const t = await targetOf(req.body);
+      if (!t.ok) return void res.status(t.status).json({ error: t.error });
+      const kw = await keywordsFor(t.text.replace(/\*\*/g, ""), t.job);
+      res.json({ ...(await atsReport(t.text, t.job, kw)), matched: kw.matched, missing: kw.missing });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  router.post("/bullets", express.json({ limit: "200kb" }), async (req, res) => {
+    const chatFn = chat();
+    if (!chatFn) return void res.status(400).json({ error: "Add OPENAI_API_KEY to jobmatch/.env for bullet suggestions." });
+    try {
+      const t = await targetOf(req.body);
+      if (!t.ok) return void res.status(t.status).json({ error: t.error });
+      res.json(await suggestBullets(chatFn, t.text, t.job));
     } catch (err) {
       res.status(502).json({ error: (err as Error).message });
     }

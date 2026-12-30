@@ -275,3 +275,10 @@ export interface Prep {
 export interface PracticeQuestion { question: string; type: "technical" | "behavioral"; skill: string | null; difficulty: "easy" | "medium" | "hard" }
 export interface PracticeContext { title: string; company: string | null; description: string | null; skills: string[] }
 export interface AnswerFeedback { score: number; verdict: string; strengths: string[]; improve: string[]; betterAnswer: string; followUp: string | null }
+
+// ATS check (POST /api/ats)
+export interface AtsCheck { id: string; label: string; status: "pass" | "warn" | "fail"; detail: string }
+export interface AtsReport { score: number; checks: AtsCheck[]; matched: string[]; missing: string[] }
+
+// Stronger bullets (POST /api/bullets): "improved" may have **bold** around numbers already in the bullet.
+export interface BulletSuggestion { original: string; improved: string; why: string }

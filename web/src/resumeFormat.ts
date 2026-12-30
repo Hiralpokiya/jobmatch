@@ -46,17 +46,38 @@ export function resumeBlocks(text: string): Block[] {
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
+// "**40%**" -> bold, for the print page (after escaping).
+const boldHtml = (escaped: string) => escaped.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+const strip = (s: string) => s.replace(/\*\*/g, "");
+
+// Splits "Cut time by **40%**" into normal and bold pieces, for the on-screen preview.
+export function boldParts(text: string): { text: string; bold: boolean }[] {
+  return text.split(/\*\*(.+?)\*\*/g).map((t, i) => ({ text: t, bold: i % 2 === 1 })).filter((p) => p.text);
+}
+
+// Puts accepted bullet suggestions into the resume text (each original bullet line replaced).
+export function applyBullets(text: string, accepted: { original: string; improved: string }[]): string {
+  const norm = (s: string) => s.toLowerCase().replace(/\*\*/g, "").replace(/[^a-z0-9%+#.]+/g, " ").trim();
+  const BUL = /^\s*[•●▪◦\-*–]\s*/;
+  const lines = text.split("\n");
+  for (const a of accepted) {
+    const i = lines.findIndex((l) => BUL.test(l) && norm(l.replace(BUL, "")) === norm(a.original));
+    if (i >= 0) lines[i] = `${lines[i].match(BUL)?.[0] ?? "• "}${a.improved}`;
+  }
+  return lines.join("\n");
+}
+
 // Opens a print-ready page; in the print dialog choose "Save as PDF".
 export function printResume(text: string, title: string): boolean {
   const body = resumeBlocks(text)
     .map((b) => {
       switch (b.kind) {
-        case "name": return `<h1>${escapeHtml(b.text)}</h1>`;
-        case "contact": return `<p class="contact">${escapeHtml(b.text)}</p>`;
-        case "heading": return `<h2>${escapeHtml(b.text)}</h2>`;
-        case "para": return `<p>${escapeHtml(b.text)}</p>`;
-        case "entry": return `<div class="entry"><b>${escapeHtml(b.left)}</b><span>${escapeHtml(b.right)}</span></div>`;
-        case "bullets": return `<ul>${b.items.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul>`;
+        case "name": return `<h1>${escapeHtml(strip(b.text))}</h1>`;
+        case "contact": return `<p class="contact">${escapeHtml(strip(b.text))}</p>`;
+        case "heading": return `<h2>${escapeHtml(strip(b.text))}</h2>`;
+        case "para": return `<p>${boldHtml(escapeHtml(b.text))}</p>`;
+        case "entry": return `<div class="entry"><b>${escapeHtml(strip(b.left))}</b><span>${escapeHtml(strip(b.right))}</span></div>`;
+        case "bullets": return `<ul>${b.items.map((i) => `<li>${boldHtml(escapeHtml(i))}</li>`).join("")}</ul>`;
       }
     })
     .join("\n");

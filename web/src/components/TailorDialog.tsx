@@ -7,6 +7,8 @@ import { fetchKeywordsFor, fetchProfile, saveResumeText, tailorFor, type TailorT
 import { printResume } from "../resumeFormat";
 import type { KeywordReport, TailorResult } from "../types";
 import { ResumePreview } from "./ResumePreview";
+import { AtsPanel } from "./AtsPanel";
+import { BulletsPanel } from "./BulletsPanel";
 
 interface Props {
   target: TailorTarget;    // a JobMatch job (id) or a pasted job description
@@ -36,7 +38,8 @@ export function TailorDialog({ target: match, inline, onClose, onContinue }: Pro
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedText, setSavedText] = useState<string | null>(null);
-  const [view, setView] = useState<"preview" | "edit">("preview");
+  const [view, setView] = useState<"preview" | "edit" | "ats" | "bullets">("preview");
+  const [showAts, setShowAts] = useState(false);
 
   useEffect(() => {
     if (!inline) ref.current?.showModal();
@@ -168,6 +171,12 @@ export function TailorDialog({ target: match, inline, onClose, onContinue }: Pro
             </tbody>
           </table>
 
+          {showAts ? (
+            <AtsPanel target={match} />
+          ) : (
+            <button type="button" className="link-button ats-open" onClick={() => setShowAts(true)}>Run a full ATS check on your current resume</button>
+          )}
+
           <div className="editor-actions">
             {report.missing.length > 0 ? (
               <button type="button" className="btn btn-primary" onClick={() => setStep(2)}>Next: choose keywords →</button>
@@ -240,14 +249,23 @@ export function TailorDialog({ target: match, inline, onClose, onContinue }: Pro
           <div className="tabs" role="tablist" aria-label="View">
             <button type="button" role="tab" aria-selected={view === "preview"} onClick={() => setView("preview")}>Preview</button>
             <button type="button" role="tab" aria-selected={view === "edit"} onClick={() => setView("edit")}>Edit text</button>
+            <button type="button" role="tab" aria-selected={view === "ats"} onClick={() => setView("ats")}>ATS check</button>
+            <button type="button" role="tab" aria-selected={view === "bullets"} onClick={() => setView("bullets")}>Stronger bullets</button>
           </div>
-          {view === "preview" ? (
-            <div className="tailor-preview"><ResumePreview text={text} /></div>
-          ) : (
+          {view === "preview" && <div className="tailor-preview"><ResumePreview text={text} /></div>}
+          {view === "edit" && (
             <label className="field">
               <span className="sr-only">Resume text</span>
               <textarea className="resume-text" value={text} onChange={(e) => setText(e.target.value)} spellCheck />
             </label>
+          )}
+          {view === "ats" && <AtsPanel target={match} text={text} />}
+          {view === "bullets" && (
+            <BulletsPanel
+              target={match}
+              text={text}
+              onApply={(next, n) => { setText(next); setMessage(`Updated ${n} bullet${n === 1 ? "" : "s"}. Check the Preview, then save.`); }}
+            />
           )}
 
           <div className="editor-actions">
