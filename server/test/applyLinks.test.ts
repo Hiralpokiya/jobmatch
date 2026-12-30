@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoApplicable, cleanUrl, linkKey, linkResolver, resolveLink, type LinkStore } from "../src/applyLinks.js";
+import { cleanUrl, linkKey, linkResolver, resolveLink, type LinkStore } from "../src/applyLinks.js";
 
 const AD = "https://www.adzuna.com/land/ad/123?se=abc&utm_medium=api&v=XYZ";
 const redirect = (to: string) => new Response(null, { status: 302, headers: { location: to } });
@@ -23,14 +23,13 @@ describe("apply links behind Adzuna", () => {
     expect(linkKey("https://jobs.lever.co/acme/1")).toBeNull();
   });
 
-  it("follows HTTP redirects to the company's form and drops tracking parameters", async () => {
+  it("follows HTTP redirects to the company's posting and drops tracking parameters", async () => {
     const { fn } = fakeFetch({
       "https://www.adzuna.com/land/ad/123": () => redirect("https://click.appcast.io/t/1"),
       "https://click.appcast.io/t/1": () => redirect("https://boards.greenhouse.io/acme/jobs/42?gh_src=x&utm_source=adzuna"),
     });
     const url = await resolveLink(AD, fn);
     expect(url).toBe("https://boards.greenhouse.io/acme/jobs/42?gh_src=x");
-    expect(autoApplicable(url!)).toBe(true);
   });
 
   it("follows a meta-refresh page, and returns null when the link never leaves Adzuna", async () => {

@@ -49,7 +49,7 @@ import { inboxRouter } from "./inboxRoutes.js";
 import { cleanFilters, pgSettingsStore, settingsRouter, type SettingsStore } from "./settings.js";
 import { makePrep, pgPrepStore, type PrepStore } from "./prep.js";
 import { workHistoryFromResume } from "./workHistory.js";
-import { autoApplicable, linkResolver, noLinks, pgLinkStore, type LinkResolver } from "./applyLinks.js";
+import { linkResolver, noLinks, pgLinkStore, type LinkResolver } from "./applyLinks.js";
 import { gradeAnswer, makeQuestions, type Difficulty, type PracticeTarget, type QuestionKind } from "./interview.js";
 import { cachedSkills } from "./keywords.js";
 import { isDue, isTimeZone, pgDigestStore, pickNew, renderDigest, resendSender, type DigestStore, type SendEmail } from "./digest.js";
@@ -790,9 +790,7 @@ export function createApp(deps: AppDeps = {}) {
       // Adzuna links lead through Adzuna first: swap in the company's own link where it's known.
       const linkOf = (m: Match) => m.postings?.[0]?.url ?? m.url;
       const { direct, pending: pendingLinks } = await links.lookup(notApplied.map(linkOf), 4000).catch(() => ({ direct: new Map<string, string>(), pending: 0 }));
-      const withLinks = notApplied.map((m) => (direct.has(linkOf(m)) ? { ...m, directUrl: direct.get(linkOf(m))! } : m));
-      // ?autoReady=1: only jobs auto-apply can fill and submit (the company's own application form).
-      const matches = req.query.autoReady === "1" ? withLinks.filter((m) => autoApplicable(m.directUrl ?? linkOf(m))) : withLinks;
+      const matches = notApplied.map((m) => (direct.has(linkOf(m)) ? { ...m, directUrl: direct.get(linkOf(m))! } : m));
       // One page of jobs (?page=1&pageSize=10&sort=strongNew), sorted on the server. Without pageSize: all of them.
       const sorted = sortMatches(matches, parseSort(req.query.sort));
       const size = Math.min(100, Math.max(1, Number.parseInt(String(req.query.pageSize ?? ""), 10) || sorted.length || 1));

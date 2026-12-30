@@ -22,14 +22,14 @@ export function AutoApplyConfirm({ jobs, onStart, onClose }: { jobs: Match[]; on
           </p>
         );
       })()}
-      <p>JobMatch opens each application in a background tab, fills it from your profile and resume, and submits it <b>only when it's clearly safe</b>:</p>
+      <p>JobMatch opens each application in a minimized window (nothing opens in front of you), fills it from your profile and resume, and submits it <b>only when it's clearly safe</b>:</p>
       <ul className="auto-rules">
         <li>every required question is answered from your profile, and nothing is flagged to check</li>
         <li>no CAPTCHA, bot check or login on the page (those are left for you)</li>
         <li>a single-page form with one clear Submit button</li>
         <li>a 10-second countdown on this page before each one, with Cancel</li>
       </ul>
-      <p className="muted small">Anything else goes to <b>Needs you</b> with its tab left open. Keep Chrome open while it runs. Submitted jobs are saved to Applications with the resume used.</p>
+      <p className="muted small">Anything else goes to <b>Needs you</b>: click Open to finish it yourself. Keep Chrome open while it runs. Submitted jobs are saved to Applications with the resume used.</p>
       <label className="toggle-row"><input type="checkbox" checked={allowAI} onChange={(e) => setAllowAI(e.target.checked)} />
         <span>Allow AI-written answers to open questions (drafted from your resume; answers that mention anything not on your resume still go to Needs you)</span></label>
       <label className="toggle-row"><input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />

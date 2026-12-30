@@ -56,7 +56,8 @@ async function handleAuto(msg) {
     const item = s.items[Number(msg.index)];
     if (!item) return { ok: false, error: "No such job" };
     // Its tab if it still has one, else the posting in a new tab.
-    const ok = item.tabId ? await chrome.tabs.update(item.tabId, { active: true }).then(() => true).catch(() => false) : false;
+    // Auto-apply tabs live in a minimized window: bring the tab into the window you're using.
+    const ok = item.tabId ? await showTab(item.tabId).then(() => true).catch(() => false) : false;
     if (!ok) {
       const tab = await chrome.tabs.create({ url: item.job.url, active: true });
       await updateItem(Number(msg.index), { tabId: tab.id });
@@ -68,6 +69,46 @@ async function handleAuto(msg) {
     return { ok: true };
   }
   return { ok: false, error: "Unknown request" };
+}
+
+// One minimized window per run holds the application tabs, so nothing opens in front of you.
+async function hiddenWindow() {
+  const s = await autoState();
+  if (s?.windowId) {
+    const w = await chrome.windows.get(s.windowId).catch(() => null);
+    if (w) return w.id;
+  }
+  const w = await chrome.windows.create({ url: "about:blank", focused: false, state: "minimized" });
+  await setAuto({ ...(await autoState()), windowId: w.id });
+  return w.id;
+}
+
+async function openHidden(url) {
+  const windowId = await hiddenWindow();
+  const tab = await chrome.tabs.create({ windowId, url, active: true }); // active inside its own window: pages draw normally
+  // The blank tab the window started with isn't needed.
+  const blanks = await chrome.tabs.query({ windowId, url: "about:blank" });
+  for (const b of blanks) if (b.id !== tab.id) await chrome.tabs.remove(b.id).catch(() => {});
+  return tab;
+}
+
+// Moves a tab from the hidden window into the window you're looking at, and shows it.
+async function showTab(tabId) {
+  const tab = await chrome.tabs.get(tabId);
+  const s = await autoState();
+  const current = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
+  if (current && tab.windowId === s?.windowId && current.id !== tab.windowId) {
+    await chrome.tabs.move(tabId, { windowId: current.id, index: -1 });
+  }
+  const moved = await chrome.tabs.update(tabId, { active: true });
+  await chrome.windows.update(moved.windowId, { focused: true });
+}
+
+async function closeHiddenIfEmpty() {
+  const s = await autoState();
+  if (!s?.windowId) return;
+  const tabs = await chrome.tabs.query({ windowId: s.windowId }).catch(() => []);
+  if (!tabs.length || tabs.every((t) => t.url === "about:blank")) await chrome.windows.remove(s.windowId).catch(() => {});
 }
 
 async function runAuto() {
@@ -83,6 +124,7 @@ async function runAuto() {
     }
   } finally {
     clearInterval(keepAlive);
+    await closeHiddenIfEmpty();
     const s = await autoState();
     if (s) await setAuto({ ...s, running: false });
   }
@@ -122,9 +164,9 @@ async function applyOne(i) {
   // 0. Only company application forms (Greenhouse, Lever, Ashby, Workable). Others: no tab, just say why.
   if (!Q.autoApplicable(job.url)) return needs([`Links to ${Q.siteOf(job.url)}, not a company application form: open it and apply there`]);
 
-  // 1. Open the application in a background tab.
+  // 1. Open the application in the minimized auto-apply window.
   await updateItem(i, { status: "filling" });
-  const tab = await chrome.tabs.create({ url: formUrl(job.url), active: false });
+  const tab = await openHidden(formUrl(job.url));
   await updateItem(i, { tabId: tab.id });
   await waitForLoad(tab.id);
   await sleep(2500); // forms are drawn by the page's scripts after it loads

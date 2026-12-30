@@ -18,8 +18,7 @@ import { ProfilePage } from "./components/ProfilePage";
 import { InboxPage } from "./components/InboxPage";
 import { Onboarding } from "./components/Onboarding";
 import { useInboxStatus } from "./useInboxStatus";
-import { applyUrl, applyWithExtension, autoApplicable, autoStart, extensionInstalled, extensionStatus } from "./extension";
-import { AutoApplyConfirm, AutoApplyPanel } from "./components/AutoApply";
+import { applyUrl, applyWithExtension, extensionInstalled, extensionStatus } from "./extension";
 import type { AuthUser } from "./components/AuthGate";
 
 // "/jobs/greenhouse%3A123" -> "greenhouse:123"
@@ -48,9 +47,6 @@ export default function App({ user, onSignOut }: AppProps) {
   const [filters, setFilters] = useState<FilterOptions>(DEFAULT_FILTERS); // starts with every filter on "Any"
   const [sort, setSort] = useState<Sort>("strongNew");
   const [listPage, setListPage] = useState(1); // which page of 10 jobs
-  // "Auto-apply ready only": show just the jobs auto-apply can fill and submit (remembered in this browser).
-  const [autoOnly, setAutoOnly] = useState(() => { try { return localStorage.getItem("jobmatch.autoOnly") === "1"; } catch { return false; } });
-  const [autoMsg, setAutoMsg] = useState<string | null>(null);
   // Your saved filters load first (they stay the same after signing out and back in).
   const [settingsReady, setSettingsReady] = useState(false);
   const inboxStatus = useInboxStatus(); // unread job emails, for the sidebar
@@ -89,11 +85,11 @@ export default function App({ user, onSignOut }: AppProps) {
 
   // The JobMatch extension: installed? "Fill applications JobMatch opens" on? Checked on load and
   // whenever you come back to this tab (you may have just switched it on in the side panel).
-  const [ext, setExt] = useState<{ installed: boolean; autoFill: boolean; autoSubmit?: boolean }>({ installed: false, autoFill: false });
+  const [ext, setExt] = useState<{ installed: boolean; autoFill: boolean }>({ installed: false, autoFill: false });
   useEffect(() => {
     const check = () => {
       if (!extensionInstalled()) return setExt({ installed: false, autoFill: false });
-      extensionStatus().then((r) => setExt({ installed: true, autoFill: !!(r.ok && r.autoFill), autoSubmit: !!r.autoSubmit }));
+      extensionStatus().then((r) => setExt({ installed: true, autoFill: !!(r.ok && r.autoFill) }));
     };
     check();
     const t = setTimeout(check, 1000); // the extension's script can arrive a moment after the page
@@ -121,7 +117,6 @@ export default function App({ user, onSignOut }: AppProps) {
   const [selected, setSelected] = useState<Map<string, Match>>(new Map());
   const QUEUE_MAX = 25;
   function toggleSelected(m: Match) {
-    setAutoMsg(null);
     setSelected((cur) => {
       const next = new Map(cur);
       if (next.has(m.id)) next.delete(m.id);
@@ -142,38 +137,6 @@ export default function App({ user, onSignOut }: AppProps) {
     setApplyJob({ match, step: "opened" });
     return true;
   }
-  // Guarded auto-apply: confirm first, then the extension works through the ticked jobs.
-  const [autoConfirm, setAutoConfirm] = useState(false);
-  const [autoRun, setAutoRun] = useState(0); // bumps to show the progress panel
-  // The rules are confirmed once; after that Auto-apply starts right away with the same AI-answers choice.
-  const [autoPrefs, setAutoPrefs] = useState<{ confirmed: boolean; allowAI: boolean }>(() => {
-    try { return { confirmed: false, allowAI: false, ...JSON.parse(localStorage.getItem("jobmatch.autoApply") || "{}") }; } catch { return { confirmed: false, allowAI: false }; }
-  });
-  function saveAutoPrefs(p: { confirmed: boolean; allowAI: boolean }) {
-    setAutoPrefs(p);
-    try { localStorage.setItem("jobmatch.autoApply", JSON.stringify(p)); } catch { /* private mode: asks again next time */ }
-  }
-  function clickAuto() {
-    const jobs = [...selected.values()];
-    if (!jobs.some((m) => autoApplicable(applyUrl(m)))) {
-      setAutoMsg(`${jobs.length === 1 ? "This job links" : "These jobs link"} to a job board or a site that needs a sign-in (Workday, Dice, Amazon…), not a form auto-apply can submit. Use "Apply to ${jobs.length}" instead: it opens ${jobs.length === 1 ? "it" : "them"} and fills the form for you. Tip: turn on "Auto-apply ready only".`);
-      return;
-    }
-    if (autoPrefs.confirmed) void startAuto(autoPrefs.allowAI);
-    else setAutoConfirm(true);
-  }
-  async function startAuto(allowAI: boolean) {
-    setAutoConfirm(false);
-    if (!autoPrefs.confirmed || autoPrefs.allowAI !== allowAI) saveAutoPrefs({ confirmed: true, allowAI });
-    const r = await autoStart([...selected.values()], allowAI);
-    if (!r.ok) {
-      setApplyMsg(r.needsSetup ? "Turn on \"Fill applications JobMatch opens\" in the JobMatch extension (click its icon), then try again." : r.error ?? "Couldn't start.");
-      return;
-    }
-    setSelected(new Map());
-    setAutoRun((n) => n + 1);
-  }
-
   async function applySelected() {
     const [first, ...rest] = [...selected.values()];
     if (!first) return;
@@ -276,11 +239,11 @@ export default function App({ user, onSignOut }: AppProps) {
     }
   }
 
-  async function load(refresh = false, f: FilterOptions = filters, p: number = listPage, s: Sort = sort, only: boolean = autoOnly) {
+  async function load(refresh = false, f: FilterOptions = filters, p: number = listPage, s: Sort = sort) {
     setLoading(true);
     setError(null);
     try {
-      const result = await fetchMatches(refresh, f, p, s, PAGE_SIZE, only);
+      const result = await fetchMatches(refresh, f, p, s, PAGE_SIZE);
       setData(result);
     } catch (err) {
       setError((err as Error).message);
@@ -292,7 +255,7 @@ export default function App({ user, onSignOut }: AppProps) {
   // Reloads the current page of jobs without the spinner (e.g. after you applied somewhere).
   async function refreshQuietly() {
     try {
-      setData(await fetchMatches(false, filters, listPage, sort, PAGE_SIZE, autoOnly));
+      setData(await fetchMatches(false, filters, listPage, sort, PAGE_SIZE));
     } catch {
       // keep what's shown
     }
@@ -308,7 +271,7 @@ export default function App({ user, onSignOut }: AppProps) {
     };
     document.addEventListener("visibilitychange", onShow);
     return () => document.removeEventListener("visibilitychange", onShow);
-  }, [page, filters, listPage, sort, autoOnly]);
+  }, [page, filters, listPage, sort]);
 
   // While the server collects in the background, check back every 15 s (quietly, no spinner) and
   // swap in the new jobs once it's done.
@@ -318,17 +281,17 @@ export default function App({ user, onSignOut }: AppProps) {
     const timer = setInterval(async () => {
       if (document.hidden) return;
       try {
-        const next = await fetchMatches(false, filters, listPage, sort, PAGE_SIZE, autoOnly);
+        const next = await fetchMatches(false, filters, listPage, sort, PAGE_SIZE);
         if (!next.collecting) setData(next);
       } catch {
         // try again next time
       }
     }, 15_000);
     return () => clearInterval(timer);
-  }, [collectingNow, page, filters, listPage, sort, autoOnly]);
+  }, [collectingNow, page, filters, listPage, sort]);
 
-  // Adzuna links are being followed to the company's own posting: check back a few times so the
-  // "Auto-apply ready" tags appear without reloading.
+  // Adzuna links are being followed to the company's own posting: check back a few times so
+  // Apply opens the real site without reloading.
   const pendingLinks = data?.pendingLinks ?? 0;
   const linkChecks = useRef(0);
   useEffect(() => {
@@ -337,13 +300,6 @@ export default function App({ user, onSignOut }: AppProps) {
     return () => clearTimeout(timer);
   }, [pendingLinks, data, page]);
 
-  function toggleAutoOnly(on: boolean) {
-    setAutoOnly(on);
-    try { localStorage.setItem("jobmatch.autoOnly", on ? "1" : "0"); } catch { /* not remembered */ }
-    setListPage(1);
-    linkChecks.current = 0;
-    void load(false, filters, 1, sort, on);
-  }
 
   // Loads matches when the Matches page is shown and we don't have them yet
   // (first visit, or after you switched resumes on the Resumes page).
@@ -435,21 +391,12 @@ export default function App({ user, onSignOut }: AppProps) {
             <Filters filters={filters} countryCounts={data.countryCounts ?? []} roleCounts={data.roleCounts ?? []} onChange={changeFilters} disabled={loading} />
             <MatchTools onManageResumes={() => setPage("resumes")} />
             {applyMsg && <div className="result ok" role="status">{applyMsg}</div>}
-            {autoMsg && (
-              <div className="result warn" role="status">
-                {autoMsg} <button type="button" className="link" onClick={() => setAutoMsg(null)}>Dismiss</button>
-              </div>
-            )}
             <div className="list-bar">
               <p className="muted list-count">
                 {(data.total ?? data.matches.length).toLocaleString()} {(data.total ?? data.matches.length) === 1 ? "job" : "jobs"}
                 {data.pendingScores ? <span className="scoring-note"> · scoring {data.pendingScores.toLocaleString()} more in the background</span> : null}
                 {pendingLinks ? <span className="scoring-note"> · finding company links for {pendingLinks}</span> : null}
               </p>
-              <label className="auto-only" title="Only jobs that link to a company application form (Greenhouse, Lever, Ashby, Workable)">
-                <input type="checkbox" checked={autoOnly} onChange={(e) => toggleAutoOnly(e.target.checked)} disabled={loading} />
-                Auto-apply ready only
-              </label>
               <div className="segmented" role="radiogroup" aria-label="Sort jobs">
                 {([["strongNew", "Strong & newest"], ["fit", "Best fit"], ["newest", "Newest"]] as const).map(([key, label]) => (
                   <button key={key} type="button" role="radio" aria-checked={sort === key} className={sort === key ? "on" : ""} onClick={() => changeSort(key)} disabled={loading}>
@@ -462,7 +409,7 @@ export default function App({ user, onSignOut }: AppProps) {
               {data.matches.map((m) => (
                 <JobCard key={m.id} match={m} onOpen={openJob} onApply={setApplyFor} onSave={saveJob} selected={selected.has(m.id)} onSelect={toggleSelected} />
               ))}
-              {data.matches.length === 0 && <div className="state">{autoOnly ? "No auto-apply ready jobs with these filters. Turn off \"Auto-apply ready only\" or widen the filters." : "No jobs match these filters. Try clearing one."}</div>}
+              {data.matches.length === 0 && <div className="state">No jobs match these filters. Try clearing one.</div>}
             </div>
             {selected.size > 0 && (
               <div className="queue-bar" role="region" aria-label="Apply queue">
@@ -477,20 +424,9 @@ export default function App({ user, onSignOut }: AppProps) {
                   </span>
                 </div>
                 <button type="button" className="chip-reset" onClick={() => setSelected(new Map())}>Clear</button>
-                <button type="button" className="btn" onClick={applySelected} disabled={!ext.autoFill}>
+                <button type="button" className="btn btn-primary" onClick={applySelected} disabled={!ext.autoFill}>
                   Apply to {selected.size}
                 </button>
-                {ext.autoSubmit && (
-                  <button type="button" className="btn btn-primary" onClick={clickAuto} disabled={!ext.autoFill} title="Fills and submits the safe ones for you">
-                    Auto-apply to {selected.size}
-                  </button>
-                )}
-                {ext.autoSubmit && autoPrefs.confirmed && (
-                  <label className="auto-ai-toggle" title="Let the AI answer open questions from your resume when auto-applying">
-                    <input type="checkbox" checked={autoPrefs.allowAI} onChange={(e) => saveAutoPrefs({ ...autoPrefs, allowAI: e.target.checked })} />
-                    AI answers
-                  </label>
-                )}
               </div>
             )}
             {!!data.hiddenApplied && (
@@ -508,8 +444,6 @@ export default function App({ user, onSignOut }: AppProps) {
         </>
         )}
       </main>
-      {autoConfirm && <AutoApplyConfirm jobs={[...selected.values()]} onStart={(ai) => void startAuto(ai)} onClose={() => setAutoConfirm(false)} />}
-      {ext.autoSubmit && <AutoApplyPanel key={autoRun} onFinished={refreshQuietly} />}
       {applyFor && <ApplyDialog match={applyFor} onClose={() => setApplyFor(null)} onGo={(m) => { setApplyFor(null); void quickApply(m); }} />}
       {applyJob?.step === "asking" && (
         <ApplyCheck

@@ -15,13 +15,12 @@ export function filterParams(f: FilterOptions): Record<string, string> {
 }
 
 // One page of jobs (10 by default), filtered and sorted on the server.
-export async function fetchMatches(refresh = false, filters?: FilterOptions, page = 1, sort: Sort = "strongNew", pageSize = 10, autoReady = false): Promise<MatchesResponse> {
+export async function fetchMatches(refresh = false, filters?: FilterOptions, page = 1, sort: Sort = "strongNew", pageSize = 10): Promise<MatchesResponse> {
   const params = new URLSearchParams(filters ? filterParams(filters) : {});
   if (refresh) params.set("refresh", "1");
   params.set("page", String(page));
   params.set("pageSize", String(pageSize));
   params.set("sort", sort);
-  if (autoReady) params.set("autoReady", "1");
   const res = await fetch(`/api/matches?${params}`);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));

@@ -5,17 +5,6 @@ import type pg from "pg";
 
 type FetchFn = typeof fetch;
 
-// Company application forms the extension can fill and submit by itself.
-export function autoApplicable(url: string): boolean {
-  try {
-    const u = new URL(url);
-    const host = u.hostname.toLowerCase();
-    return /^(boards|job-boards)\.greenhouse\.io$/.test(host) || ["jobs.lever.co", "jobs.ashbyhq.com", "apply.workable.com"].includes(host) || u.searchParams.has("gh_jid");
-  } catch {
-    return false;
-  }
-}
-
 const isAdzunaHost = (host: string) => /(^|\.)adzuna\.[a-z.]+$/i.test(host);
 
 // "adzuna:5992479240" for an Adzuna link, null for anything else.

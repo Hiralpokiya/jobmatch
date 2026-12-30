@@ -61,9 +61,9 @@ export function WorkHistory({ jobs, onChange }: { jobs: WorkEntry[]; onChange: (
             <label className="work-current"><input type="checkbox" checked={j.current} onChange={(e) => update(i, { current: e.target.checked })} /> I currently work here</label>
           </div>
           <div className="work-row-tools">
-            <button type="button" className="link" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up">↑</button>
-            <button type="button" className="link" onClick={() => move(i, 1)} disabled={i === jobs.length - 1} aria-label="Move down">↓</button>
-            <button type="button" className="link danger" onClick={() => onChange(jobs.filter((_, k) => k !== i))}>Remove</button>
+            <button type="button" className="link-button" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up">↑</button>
+            <button type="button" className="link-button" onClick={() => move(i, 1)} disabled={i === jobs.length - 1} aria-label="Move down">↓</button>
+            <button type="button" className="link-button danger" onClick={() => onChange(jobs.filter((_, k) => k !== i))}>Remove</button>
           </div>
         </div>
       ))}

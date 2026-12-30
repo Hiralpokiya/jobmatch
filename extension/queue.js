@@ -53,20 +53,7 @@
   // "Software Engineer at Acme (2 of 5)"
   const label = (c) => `${c.job.title || "Job"}${c.job.company ? ` at ${c.job.company}` : ""}${c.total > 1 ? ` (${c.index} of ${c.total})` : ""}`;
 
-  // Auto-apply only works on a company's own application form, on these systems. Other links
-  // (Adzuna, LinkedIn, Workday, iCIMS...) open a job-board page, a login or a multi-step wizard.
-  function autoApplicable(url) {
-    let u;
-    try { u = new URL(url); } catch { return false; }
-    const host = u.hostname.toLowerCase();
-    if (/^(boards|job-boards)\.greenhouse\.io$/.test(host)) return true;
-    if (host === "jobs.lever.co" || host === "jobs.ashbyhq.com" || host === "apply.workable.com") return true;
-    return u.searchParams.has("gh_jid"); // a Greenhouse form embedded on the company's own careers page
-  }
-  // "adzuna.com", "myworkdayjobs.com"... for the "Needs you" reason
-  const siteOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return "another site"; } };
-
-  const api = { APPS, MAX_JOBS, cleanJobs, start, next, shouldFill, markFilled, label, autoApplicable, siteOf };
+  const api = { APPS, MAX_JOBS, cleanJobs, start, next, shouldFill, markFilled, label };
   if (typeof module !== "undefined") module.exports = api;
   else root.JobMatchQueue = api;
 })(typeof self !== "undefined" ? self : globalThis);

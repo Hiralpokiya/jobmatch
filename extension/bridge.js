@@ -11,7 +11,7 @@
     if (event.source !== window || event.origin !== location.origin) return;
     const m = event.data;
     if (!m || m.source !== "jobmatch-app" || typeof m.id !== "string") return;
-    const ALLOWED = ["status", "apply", "autoStart", "autoStatus", "autoCancel", "autoStop", "autoOpen", "autoClear"];
+    const ALLOWED = ["status", "apply"];
     if (!ALLOWED.includes(m.type)) return;
     chrome.runtime.sendMessage({ type: m.type, jobs: m.jobs, index: m.index, allowAI: m.allowAI === true, app: location.origin }, (res) => {
       if (chrome.runtime.lastError) return reply(m.id, { ok: false, error: chrome.runtime.lastError.message });

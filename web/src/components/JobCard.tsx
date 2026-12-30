@@ -4,7 +4,6 @@ import type { Match } from "../types";
 import { placeLabel } from "../places";
 import { LEVEL_LABEL, WORK_LABEL, companyColor, isOld, timeAgo, yearsLabel } from "../jobInfo";
 import { FitPanel } from "./FitPanel";
-import { applyUrl, autoApplicable } from "../extension";
 
 interface Props {
   match: Match;
@@ -31,7 +30,6 @@ export function JobCard({ match: m, onOpen, onApply, onSave, selected, onSelect 
             <div className="job-tags">
               {posted && <span className={isOld(m.postedAt) ? "tag tag-old" : "tag neutral"} title={isOld(m.postedAt) ? "Old posting: it may be always-open or already filled" : undefined}>{posted}</span>}
               <span className="tag neutral">{m.role}</span>
-              {autoApplicable(applyUrl(m)) && <span className="tag tag-auto" title="Links to the company's own application form, so auto-apply can fill and submit it (if it has no CAPTCHA)">Auto-apply ready</span>}
             </div>
             <h3 id={`job-${m.id}`}>
               <button type="button" className="job-title" onClick={() => onOpen(m.id)}>{m.title}</button>
