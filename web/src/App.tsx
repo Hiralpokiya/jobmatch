@@ -113,37 +113,6 @@ export default function App({ user, onSignOut }: AppProps) {
     startApply({ ...match, url: applyUrl(match) });
   }
 
-  // "Apply to N": the ticked jobs, kept across pages until you apply or clear them.
-  const [selected, setSelected] = useState<Map<string, Match>>(new Map());
-  const QUEUE_MAX = 25;
-  function toggleSelected(m: Match) {
-    setSelected((cur) => {
-      const next = new Map(cur);
-      if (next.has(m.id)) next.delete(m.id);
-      else if (next.size < QUEUE_MAX) next.set(m.id, m);
-      return next;
-    });
-  }
-  // The rest of the queue: each answer to "Did you apply?" opens the next job.
-  const [queue, setQueue] = useState<Match[]>([]);
-  async function openQueued(match: Match, rest: Match[]): Promise<boolean> {
-    const r = await applyWithExtension([match]);
-    if (!r.ok) {
-      setQueue([]);
-      setApplyMsg(r.needsSetup ? "Turn on \"Fill applications JobMatch opens\" in the JobMatch extension (click its icon), then try again." : r.error ?? "Couldn't open the next job.");
-      return false;
-    }
-    setQueue(rest);
-    setApplyJob({ match, step: "opened" });
-    return true;
-  }
-  async function applySelected() {
-    const [first, ...rest] = [...selected.values()];
-    if (!first) return;
-    setApplyMsg(null);
-    if (await openQueued(first, rest)) setSelected(new Map());
-  }
-
   function startApply(match: Match) {
     setApplyFor(null);
     // Open the posting in a new tab. If the browser blocked it, say so instead of silently doing nothing.
@@ -222,13 +191,9 @@ export default function App({ user, onSignOut }: AppProps) {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  async function answerApplied(applied: boolean, keepGoing = true) {
+  async function answerApplied(applied: boolean) {
     const match = applyJob?.match;
     setApplyJob(null);
-    // Apply queue: open the next job right away (this click lets the new tab open).
-    const [next, ...rest] = queue;
-    if (next && keepGoing) void openQueued(next, rest);
-    else setQueue([]);
     if (!match || !applied) return; // "Not yet": nothing saved, the job stays in your list
     try {
       await saveApplication(match, "applied");
@@ -407,28 +372,10 @@ export default function App({ user, onSignOut }: AppProps) {
             </div>
             <div className={`job-list${loading ? " is-loading" : ""}`}>
               {data.matches.map((m) => (
-                <JobCard key={m.id} match={m} onOpen={openJob} onApply={setApplyFor} onSave={saveJob} selected={selected.has(m.id)} onSelect={toggleSelected} />
+                <JobCard key={m.id} match={m} onOpen={openJob} onApply={setApplyFor} onSave={saveJob} />
               ))}
               {data.matches.length === 0 && <div className="state">No jobs match these filters. Try clearing one.</div>}
             </div>
-            {selected.size > 0 && (
-              <div className="queue-bar" role="region" aria-label="Apply queue">
-                <div className="queue-text">
-                  <b>{selected.size} selected</b>
-                  <span className="muted">
-                    {ext.autoFill
-                      ? selected.size >= QUEUE_MAX ? ` · ${QUEUE_MAX} at a time` : " · opened one at a time, filled in for you"
-                      : ext.installed
-                        ? " · turn on \"Fill applications JobMatch opens\" in the JobMatch extension"
-                        : " · needs the JobMatch Chrome extension"}
-                  </span>
-                </div>
-                <button type="button" className="chip-reset" onClick={() => setSelected(new Map())}>Clear</button>
-                <button type="button" className="btn btn-primary" onClick={applySelected} disabled={!ext.autoFill}>
-                  Apply to {selected.size}
-                </button>
-              </div>
-            )}
             {!!data.hiddenApplied && (
               <p className="muted applied-hidden">
                 {data.hiddenApplied} job{data.hiddenApplied === 1 ? "" : "s"} you applied to {data.hiddenApplied === 1 ? "is" : "are"} hidden. They're on the{" "}
@@ -450,8 +397,7 @@ export default function App({ user, onSignOut }: AppProps) {
           match={applyJob.match}
           onYes={() => answerApplied(true)}
           onNo={() => answerApplied(false)}
-          next={queue[0] ? { match: queue[0], left: queue.length } : undefined}
-          onStop={() => answerApplied(false, false)}
+          onStop={() => answerApplied(false)}
         />
       )}
     </div>
